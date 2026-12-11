@@ -10,14 +10,37 @@ import {
 
 const SEGMENT_META: Record<
 	ContextUsageSegmentKey,
-	{ label: string; barClass: string }
+	{ label: string; barClass: string; colorVar: string }
 > = {
-	system_prompt: { label: '系统提示词', barClass: 'bg-context-system' },
-	tools: { label: '工具定义', barClass: 'bg-context-tools' },
-	summary: { label: '压缩摘要', barClass: 'bg-context-summary' },
-	messages: { label: '对话消息', barClass: 'bg-context-messages' },
-	tool_results: { label: '工具结果', barClass: 'bg-context-tool-results' },
+	system_prompt: {
+		label: '系统提示词',
+		barClass: 'bg-context-system',
+		colorVar: 'var(--context-system)',
+	},
+	tools: {
+		label: '工具定义',
+		barClass: 'bg-context-tools',
+		colorVar: 'var(--context-tools)',
+	},
+	summary: {
+		label: '压缩摘要',
+		barClass: 'bg-context-summary',
+		colorVar: 'var(--context-summary)',
+	},
+	messages: {
+		label: '对话消息',
+		barClass: 'bg-context-messages',
+		colorVar: 'var(--context-messages)',
+	},
+	tool_results: {
+		label: '工具结果',
+		barClass: 'bg-context-tool-results',
+		colorVar: 'var(--context-tool-results)',
+	},
 };
+
+const RING_RADIUS = 6.5;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function formatTokens(tokens: number): string {
 	if (tokens >= 1000) {
@@ -50,36 +73,62 @@ export function ContextUsageWidget({ usage }: ContextUsageWidgetProps) {
 		Math.max(0, (usage.trigger_tokens / usage.context_size) * 100),
 	);
 
+	let accumulated = 0;
+	const ringArcs = usage.segments
+		.filter((segment) => segment.tokens > 0)
+		.map((segment) => {
+			const fraction = Math.min(
+				Math.max(0, 1 - accumulated),
+				Math.max(segment.tokens / usage.context_size, 0.015),
+			);
+			const length = fraction * RING_CIRCUMFERENCE;
+			const offset = -accumulated * RING_CIRCUMFERENCE;
+			accumulated += fraction;
+			return {
+				key: segment.key,
+				color: SEGMENT_META[segment.key].colorVar,
+				length,
+				offset,
+			};
+		});
+
 	return (
 		<>
 			<Button
 				type="button"
 				variant="ghost"
 				size="sm"
-				className="ml-auto h-7 gap-2 px-2 text-xs text-muted-foreground hover:text-foreground"
+				className="ml-auto h-7 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
 				aria-label={`查看上下文占用详情（当前 ${percentLabel}）`}
 				onClick={() => setOpen(true)}
 			>
-				<span
-					className="flex h-1.5 w-16 overflow-hidden bg-context-track"
+				<svg
+					viewBox="0 0 18 18"
+					className="size-4 -rotate-90 shrink-0"
 					aria-hidden="true"
 				>
-					{usage.segments.map((segment) => {
-						if (segment.tokens <= 0) return null;
-						const width = Math.min(
-							100,
-							(segment.tokens / usage.context_size) * 100,
-						);
-						const meta = SEGMENT_META[segment.key];
-						return (
-							<span
-								key={segment.key}
-								className={meta.barClass}
-								style={{ width: `${Math.max(width, 1.5)}%` }}
-							/>
-						);
-					})}
-				</span>
+					<circle
+						cx="9"
+						cy="9"
+						r={RING_RADIUS}
+						fill="none"
+						stroke="var(--context-track)"
+						strokeWidth="2.5"
+					/>
+					{ringArcs.map((arc) => (
+						<circle
+							key={arc.key}
+							cx="9"
+							cy="9"
+							r={RING_RADIUS}
+							fill="none"
+							stroke={arc.color}
+							strokeWidth="2.5"
+							strokeDasharray={`${arc.length} ${RING_CIRCUMFERENCE}`}
+							strokeDashoffset={arc.offset}
+						/>
+					))}
+				</svg>
 				<span className="tabular-nums">{percentLabel}</span>
 			</Button>
 
