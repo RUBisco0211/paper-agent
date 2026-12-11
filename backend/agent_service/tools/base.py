@@ -58,6 +58,8 @@ class PaperImageTool(PaperReadTool):
         result = self._func(**kwargs)
         if inspect.isawaitable(result):
             result = await result
+        if isinstance(result, ToolChunk):
+            return result
         image = result.pop("image_base64", None)
         media_type = result.pop("image_media_type", None)
         if not self.supports_images or not image or not media_type:

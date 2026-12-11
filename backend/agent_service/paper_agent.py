@@ -5,6 +5,7 @@ from agentscope.permission import PermissionBehavior, PermissionRule
 from agentscope.tool import ToolGroup, Toolkit
 
 from .compaction import PaperCompactionMiddleware, build_paper_context_config
+from .harness import PaperHarnessMiddleware
 from .tools.base import (
     ApprovedImportTool,
     AskUserTool,
@@ -91,6 +92,8 @@ class PaperAgent(Agent):
         middlewares = list(kwargs.get("middlewares") or [])
         if not any(isinstance(item, PaperCompactionMiddleware) for item in middlewares):
             middlewares.append(PaperCompactionMiddleware())
+        if not any(isinstance(item, PaperHarnessMiddleware) for item in middlewares):
+            middlewares.append(PaperHarnessMiddleware())
         kwargs["middlewares"] = middlewares
         if kwargs.get("system_prompt"):
             kwargs["system_prompt"] += READING_GUIDANCE

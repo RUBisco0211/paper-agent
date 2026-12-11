@@ -9,6 +9,8 @@ so the agent can tell the user what to do instead of retrying blindly.
 import httpx
 from agentscope.tool import ToolBase
 
+from app.platform.config import settings
+
 from .base import PaperReadTool
 from .request import BusinessRequestFailed, business_request
 
@@ -83,8 +85,9 @@ async def _call(
     path: str,
     payload: dict,
 ) -> dict:
+    timeout = max(35.0, float(settings.web_search_timeout_seconds) + 5.0)
     try:
-        return await business_request("POST", path, json=payload)
+        return await business_request("POST", path, json=payload, timeout=timeout)
     except BusinessRequestFailed as exc:
         return {
             "status": "error",

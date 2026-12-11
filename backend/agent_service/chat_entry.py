@@ -40,7 +40,7 @@ from .quoted_chat import (
     render_quoted_content,
     validate_message_quote,
 )
-from .tools.request import business_request
+from .tools.request import BusinessRequestFailed, business_request
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 UserId = Annotated[str, Depends(get_current_user_id)]
@@ -137,6 +137,7 @@ async def chat(
             resolved = await business_request(
                 "POST",
                 "quote-reference/resolve",
+                timeout=10.0,
                 json={
                     "user_id": user_id,
                     "session_id": request.session_id,
@@ -162,6 +163,14 @@ async def chat(
             raise HTTPException(
                 422, "引用的消息已不可用，请重新选择后发送"
             ) from exc
+        except BusinessRequestFailed as exc:
+            status_code = 422 if exc.status_code == 422 else 404
+            detail = (
+                "文献内容已更新，请重新选择引用"
+                if status_code == 422
+                else "引用文献已不可用或不在当前会话范围"
+            )
+            raise HTTPException(status_code, detail) from exc
         except httpx.HTTPStatusError as exc:
             status_code = 422 if exc.response.status_code == 422 else 404
             detail = (
@@ -179,6 +188,7 @@ async def chat(
             resolved = await business_request(
                 "POST",
                 "quote-reference/resolve",
+                timeout=10.0,
                 json={
                     "user_id": user_id,
                     "session_id": request.session_id,
@@ -188,6 +198,11 @@ async def chat(
                     "comment": "",
                 },
             )
+        except BusinessRequestFailed as exc:
+            status_code = 422 if exc.status_code == 422 else 404
+            raise HTTPException(
+                status_code, "引用的文献已不可用或不在当前会话范围"
+            ) from exc
         except httpx.HTTPStatusError as exc:
             status_code = 422 if exc.response.status_code == 422 else 404
             raise HTTPException(

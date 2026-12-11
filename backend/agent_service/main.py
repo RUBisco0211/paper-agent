@@ -1,6 +1,7 @@
 """AgentScope HTTP service, kept separate from the business API."""
 
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from agentscope.app import create_app
@@ -21,7 +22,7 @@ from .schedule_api import router as tool_schedule_router
 from .schedule_notifications import ScheduleNotificationStorage
 from .session_name import router as session_name_router
 from .tools import build_agent_tools
-from .tools.request import business_request
+from .tools.request import business_request, close_shared_clients
 from .workspace_manager import NoCapabilityWorkspaceManager
 
 
@@ -40,7 +41,10 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
 
     async def scoped_paper_tools(user_id: str, agent_id: str, session_id: str):
         policy = await business_request(
-            "GET", "tool-authorizations", params={"user_id": user_id}
+            "GET",
+            "tool-authorizations",
+            timeout=10.0,
+            params={"user_id": user_id},
         )
         return await build_agent_tools(
             user_id, agent_id, session_id, always_allow=policy
@@ -73,6 +77,17 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
             allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type"],
         )
+    upstream_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def _lifespan(target: FastAPI):
+        try:
+            async with upstream_lifespan(target):
+                yield
+        finally:
+            await close_shared_clients()
+
+    app.router.lifespan_context = _lifespan
     return app
 
 

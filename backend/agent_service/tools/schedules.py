@@ -7,7 +7,7 @@ import httpx
 from app.schedules.domain import WEEKDAYS
 
 from .base import ScheduleCreateTool
-from .request import business_request
+from .request import BusinessRequestFailed, business_request
 
 _LOCAL_TIME = re.compile(
     r"^(?:(上午|早上|中午|下午|晚上)\s*)?"
@@ -75,6 +75,12 @@ def build_schedule_tool(
                     **({} if notify_email is None else {"notify_email": notify_email}),
                 },
             )
+        except BusinessRequestFailed as exc:
+            detail = exc.message.strip()
+            lowered = detail.lower()
+            if detail and "internal" not in lowered and "http" not in lowered:
+                raise RuntimeError(f"定时任务创建失败：{detail}") from exc
+            raise RuntimeError("定时任务创建失败，请稍后重试") from exc
         except httpx.HTTPError as exc:
             raise RuntimeError("定时任务创建失败，请稍后重试") from exc
 
