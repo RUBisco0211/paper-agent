@@ -150,7 +150,12 @@ _PAGE_RANGE = re.compile(r"^pages=(?:(\d+)(?:-(\d+|\?))?|\?-(\d+))$")
 
 
 def _clean_inline(text: str, *, limit: int | None = None) -> str:
-    cleaned = " ".join(text.split()).replace("`", "'").replace('"', "'")
+    cleaned = (
+        " ".join(text.split())
+        .replace("`", "'")
+        .replace('"', "'")
+        .replace("</paper-index>", "</paper_index>")
+    )
     if limit is not None and len(cleaned) > limit:
         return cleaned[: max(1, limit - 3)].rstrip() + "..."
     return cleaned
@@ -380,8 +385,17 @@ def _text(value):
 
 
 def _object(value):
+    if isinstance(value, list):
+        for block in value:
+            if isinstance(block, TextBlock):
+                parsed = _object(block.text)
+                if parsed:
+                    return parsed
+        return {}
+    if not isinstance(value, str):
+        return {}
     try:
-        parsed = json.loads(_text(value))
+        parsed = json.loads(value)
     except (ValueError, TypeError):
         return {}
     return parsed if isinstance(parsed, dict) else {}

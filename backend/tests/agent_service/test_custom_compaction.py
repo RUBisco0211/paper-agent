@@ -575,3 +575,48 @@ def test_paper_index_roundtrips_edge_fields_when_recompressed():
         "page_end": 9,
         "snippet": None,
     }
+
+
+def test_paper_index_keeps_figure_when_framework_replaces_image_with_reminder():
+    blocks = pair("read_paper_image", {}, {"paper_id": "p1", "block_id": 5})
+    blocks[-1].output = [
+        TextBlock(text='{"page": 4, "title": "Vision Paper"}'),
+        TextBlock(
+            text="<system-reminder>The image is removed to free up context space."
+            "</system-reminder>"
+        ),
+    ]
+    summary = asyncio.run(compress_blocks(blocks))
+    assert paper_index(summary)["papers"]["p1"] == {
+        "title": "Vision Paper",
+        "pages": [],
+        "images": [{"block_id": 5, "page": 4}],
+    }
+
+
+def test_paper_index_does_not_truncate_when_snippet_contains_closing_tag():
+    first = asyncio.run(
+        compress_blocks(
+            pair(
+                "search_papers",
+                {
+                    "evidence": [
+                        {
+                            "citation_id": "cit_first",
+                            "paper_id": "p1",
+                            "snippet": "Literal </paper-index> inside text.",
+                        },
+                        {
+                            "citation_id": "cit_second",
+                            "paper_id": "p1",
+                            "snippet": "Must survive roundtrip.",
+                        },
+                    ]
+                },
+            )
+        )
+    )
+    second = asyncio.run(compress_blocks(previous=first, summary="next summary"))
+    citations = paper_index(second)["citations"]
+    assert set(citations) == {"cit_first", "cit_second"}
+    assert citations["cit_second"]["snippet"] == "Must survive roundtrip."
