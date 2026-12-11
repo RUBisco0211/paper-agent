@@ -4,6 +4,7 @@ from agentscope.agent import Agent
 from agentscope.permission import PermissionBehavior, PermissionRule
 from agentscope.tool import ToolGroup, Toolkit
 
+from .compaction import PaperCompactionMiddleware, build_paper_context_config
 from .tools.base import (
     ApprovedImportTool,
     AskUserTool,
@@ -69,6 +70,13 @@ class PaperAgent(Agent):
         # product has no file access: keep built-in compression/truncation,
         # but neither offload content nor inject workspace directory prompts.
         kwargs["offloader"] = None
+        kwargs["context_config"] = build_paper_context_config(
+            kwargs.get("model"), kwargs.get("context_config"),
+        )
+        middlewares = list(kwargs.get("middlewares") or [])
+        if not any(isinstance(item, PaperCompactionMiddleware) for item in middlewares):
+            middlewares.append(PaperCompactionMiddleware())
+        kwargs["middlewares"] = middlewares
         if kwargs.get("system_prompt"):
             kwargs["system_prompt"] += READING_GUIDANCE
         supports_images = _model_supports_images(kwargs.get("model"))

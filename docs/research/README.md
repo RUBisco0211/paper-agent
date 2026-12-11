@@ -9,6 +9,7 @@
 | [AgentScope agent_service](agentscope/agentscope-agent-service.md) | 服务能力边界、会话流与源码锚点 |
 | [AgentScope web_ui](agentscope/agentscope-web-ui.md) | 前端基座、消息渲染与扩展位置 |
 | [定时 Agent 上下文](agentscope/scheduled-agent-context.md) | 定时执行的历史隔离与上下文策略对照 |
+| [长会话上下文压缩](agentscope/long-session-compaction.md) | pi / Claude Code / Codex / OpenCode / Factory 压缩机制与本项目借鉴 |
 
 ## SMUI 主题与样式（`smui/`）
 

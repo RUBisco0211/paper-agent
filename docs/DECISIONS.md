@@ -88,6 +88,7 @@
 | 0097 | agent, product, ingest | 按 MinerU 页码读一页正文、按块读图；读页不登记引用；附图由模型 formatter 能力决定 | 当前 | [0097-agent-page-and-figure-reading.md](decisions/0097-agent-page-and-figure-reading.md) |
 | 0099 | agent, api, security | 只保留 `POST /chat/` 一个入口，引用与 @ 提及在服务端校验后进入同一执行链路，删除 `/quoted-chat` | 当前 | [0099-single-chat-entry.md](decisions/0099-single-chat-entry.md) |
 | 0098 | agent, arch, data | AgentScope 升到 2.0.11：适配 origin/async workspace/workspace 列表签名，备份后迁移 AS 库与 agent 配置 | 当前 | [0098-agentscope-2-0-11-upgrade.md](decisions/0098-agentscope-2-0-11-upgrade.md) |
+| 0100 | agent | 文献阅读五字段压缩、按窗口封顶动态阈值（75%/160k）与程序提取的有界文献引用清单；局部取代 0010 默认字段 | 当前 | [0100-academic-context-compaction.md](decisions/0100-academic-context-compaction.md) |
 
 状态取值：`当前` / `已被 NNNN 取代` / `已废弃`；合并来源见下表，原文仍可从 Git 历史读取。
 标签：`ingest` / `agent` / `arch` / `security` / `api` / `data` / `product` / `frontend`
