@@ -15,6 +15,7 @@ from app.platform.config import settings
 from .auth import get_agent_service_user_id
 from .chat_entry import router as chat_entry_router
 from .chat_entry import take_over_chat_route
+from .context_usage import router as context_usage_router
 from .paper_agent import PaperAgent
 from .schedule_api import router as tool_schedule_router
 from .schedule_notifications import ScheduleNotificationStorage
@@ -63,6 +64,7 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
     app.dependency_overrides[get_current_user_id] = get_agent_service_user_id
     app.include_router(tool_schedule_router)
     app.include_router(chat_entry_router)
+    app.include_router(context_usage_router)
     app.include_router(session_name_router)
     if settings.cors_origins:
         app.add_middleware(

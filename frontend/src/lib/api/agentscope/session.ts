@@ -1,6 +1,7 @@
 import { client } from './client';
 import type {
 	AgentEvent,
+	ContextUsageResponse,
 	CreateSessionRequest,
 	CreateSessionResponse,
 	GenerateSessionNameRequest,
@@ -56,6 +57,13 @@ export const sessionApi = {
 			`/sessions/${sessionId}/name`,
 			body,
 			undefined,
+			{ silent: true },
+		),
+
+	getContextUsage: (sessionId: string, agentId: string) =>
+		client.get<ContextUsageResponse>(
+			`/sessions/${sessionId}/context-usage`,
+			{ agent_id: agentId },
 			{ silent: true },
 		),
 

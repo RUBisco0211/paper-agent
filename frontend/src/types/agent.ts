@@ -178,6 +178,26 @@ export interface GenerateSessionNameResponse {
 	name: string;
 }
 
+export type ContextUsageSegmentKey =
+	| 'system_prompt'
+	| 'tools'
+	| 'summary'
+	| 'messages'
+	| 'tool_results';
+
+export interface ContextUsageSegment {
+	key: ContextUsageSegmentKey;
+	tokens: number;
+}
+
+export interface ContextUsageResponse {
+	context_size: number;
+	trigger_tokens: number;
+	used_tokens: number;
+	ratio: number;
+	segments: ContextUsageSegment[];
+}
+
 export interface InterruptSessionResponse {
 	session_id: string;
 }

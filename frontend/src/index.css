@@ -196,6 +196,14 @@ svg.lucide {
     --message-quote-accent: hsl(var(--smui-yellow));
     --message-quote-fill: hsl(var(--smui-yellow) / 0.2);
     /* PDF 原文在两种主题下都保持白纸，不使用聊天高亮底色。 */
+
+    /* 十、上下文占用分类色：复用 SMUI Nord 色板，自动随主题切换。 */
+    --context-system: hsl(var(--smui-frost-4));
+    --context-tools: hsl(var(--smui-purple));
+    --context-summary: hsl(var(--smui-yellow));
+    --context-messages: hsl(var(--smui-green));
+    --context-tool-results: hsl(var(--smui-orange));
+    --context-track: color-mix(in srgb, var(--muted-foreground) 18%, transparent);
 }
 
 .dark {
@@ -313,6 +321,12 @@ svg.lucide {
     --color-smui-surface-2: hsl(var(--smui-surface-2));
     --color-smui-surface-3: hsl(var(--smui-surface-3));
     --color-smui-border-hover: hsl(var(--smui-border-hover));
+    --color-context-system: var(--context-system);
+    --color-context-tools: var(--context-tools);
+    --color-context-summary: var(--context-summary);
+    --color-context-messages: var(--context-messages);
+    --color-context-tool-results: var(--context-tool-results);
+    --color-context-track: var(--context-track);
     --radius-xs: var(--radius);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);

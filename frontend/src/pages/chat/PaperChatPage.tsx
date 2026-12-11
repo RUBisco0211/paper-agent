@@ -19,6 +19,7 @@ import { restoreRenderedSelection } from "@/components/chat/renderedSelection"
 import { AskUserQuestionnaire } from "@/components/chat/AskUserQuestionnaire"
 import { CitationProvider } from "@/components/chat/CitationProvider"
 import { CitationDetailDialog, type CitationBlock } from "@/components/chat/CitationDetailDialog"
+import { ContextUsageWidget } from "@/components/chat/ContextUsageWidget"
 import { DiscoveryImportContext } from "@/components/chat/toolRenderers/PaperDiscoveryRenderer"
 import { TextInput } from "@/components/chat/TextInput"
 import { Button } from "@/components/ui/Button"
@@ -249,6 +250,20 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
   })
   const mentionCandidates = mentionCandidatesQuery.data ?? []
   const current = (scheduledRun ?? view?.session)?.config.chat_model_config
+  const contextUsage = useQuery({
+    queryKey: [
+      "session-context-usage",
+      agentId,
+      sessionId,
+      current?.model,
+      msgs.length,
+      phase,
+    ],
+    queryFn: () => sessionApi.getContextUsage(sessionId, agentId),
+    enabled: Boolean(agentId && sessionId && current && phase === "idle"),
+    placeholderData: (previous) => previous,
+    retry: false,
+  })
   const selectedModel = current ? `${current.credential_id}:${current.model}` : ""
   const availableEfforts = current ? reasoningEffortsForModel(catalog.data?.providers ?? [], current.type, current.model) : []
   const selectedEffort = typeof current?.parameters.reasoning_effort === "string" ? current.parameters.reasoning_effort : "default"
@@ -434,6 +449,7 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
                 <SelectTrigger className="h-8 w-32 border-0 bg-transparent text-xs" aria-label="思考强度"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="default">默认思考</SelectItem>{availableEfforts.map((effort) => <SelectItem key={effort} value={effort}>{effort}</SelectItem>)}</SelectContent>
               </Select>}
+              <ContextUsageWidget usage={contextUsage.data ?? null} />
             </div>}
             quoteSlot={pendingQuotes.length ? <>
               {pendingQuotes.map((reference, index) => <QuoteBadge key={index} reference={reference}
