@@ -22,6 +22,7 @@ from agentscope.state import AgentState
 from agentscope.types import ErrorInfo, ErrorType, ReplyFinishedReason
 from sqlalchemy import or_, select
 
+from .compaction import attach_cited_ids
 from .credential_storage import EncryptedCredentialStorage
 from .tools.request import business_request
 from .tools.scope import prepare_schedule_scope
@@ -233,6 +234,7 @@ class ScheduleNotificationStorage(EncryptedCredentialStorage):
         return True
 
     async def upsert_message(self, user_id, session_id, msg):
+        msg = attach_cited_ids(msg)
         terminal = result_payload(msg) is not None
         async with self._notification_lock(session_id):
             if terminal:

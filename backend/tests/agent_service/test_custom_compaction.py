@@ -620,3 +620,100 @@ def test_paper_index_does_not_truncate_when_snippet_contains_closing_tag():
     citations = paper_index(second)["citations"]
     assert set(citations) == {"cit_first", "cit_second"}
     assert citations["cit_second"]["snippet"] == "Must survive roundtrip."
+
+
+def test_paper_index_records_paper_title_from_search_results_when_unlisted():
+    summary = asyncio.run(
+        compress_blocks(
+            pair(
+                "search_papers",
+                {
+                    "evidence": [
+                        {
+                            "citation_id": "cit_111111111111",
+                            "paper_id": "p_only_searched",
+                            "paper_title": "Attention Is All You Need",
+                            "page_start": 2,
+                            "page_end": 2,
+                            "snippet": "Scaled dot-product attention.",
+                        }
+                    ]
+                },
+            )
+        )
+    )
+    parsed = paper_index(summary)
+    assert parsed["papers"]["p_only_searched"]["title"] == "Attention Is All You Need"
+    assert "cit_111111111111" in parsed["citations"]
+
+
+def test_attach_cited_ids_records_structured_metadata_for_terminal_assistant_messages():
+    from agentscope.types import ReplyFinishedReason
+
+    from agent_service.compaction import attach_cited_ids
+
+    unfinished = AssistantMsg("assistant", [TextBlock(text="Draft [cit_111111111111]")])
+    assert attach_cited_ids(unfinished) is unfinished
+    assert not (unfinished.metadata or {}).get("paper_agent")
+
+    terminal = AssistantMsg(
+        "assistant",
+        [
+            TextBlock(
+                text=(
+                    "Claim [cit_aaaaaaaaaaaa] and repeat [cit_aaaaaaaaaaaa], "
+                    "plus [cit_bbbbbbbbbbbb]. Ignore `[cit_cccccccccccc]` "
+                    "and ```\n[cit_dddddddddddd]\n```."
+                )
+            )
+        ],
+        finished_reason=ReplyFinishedReason.COMPLETED,
+    )
+    updated = attach_cited_ids(terminal)
+    assert updated.metadata["paper_agent"]["cited_ids"] == [
+        "cit_aaaaaaaaaaaa",
+        "cit_bbbbbbbbbbbb",
+    ]
+
+
+def test_paper_index_evicts_uncited_noise_before_cited_evidence_when_over_budget():
+    async def run():
+        evidence = [
+            {
+                "citation_id": f"cit_{idx:012x}",
+                "paper_id": "p1",
+                "paper_title": "Budget Paper",
+                "page_start": idx + 1,
+                "page_end": idx + 1,
+                "snippet": f"Snippet {idx} " + ("x" * 70),
+            }
+            for idx in range(25)
+        ]
+        blocks = pair("search_papers", {"evidence": evidence})
+        assistant_msg = AssistantMsg(
+            "assistant",
+            [*blocks, TextBlock(text="Core finding [cit_000000000000].")],
+            metadata={"paper_agent": {"cited_ids": ["cit_000000000000"]}},
+        )
+        agent = SimpleNamespace(
+            name="Reader",
+            model=SimpleNamespace(context_size=12_000),
+            state=SimpleNamespace(
+                session_id="s1",
+                context=[UserMsg("user", "q"), assistant_msg],
+                summary=None,
+            ),
+        )
+
+        async def compress():
+            agent.state.context = [UserMsg("user", "next")]
+            agent.state.summary = "compressed"
+            return "ok"
+
+        await PaperCompactionMiddleware().on_compress_context(agent, {}, compress)
+        parsed = paper_index(agent.state.summary)
+        # Early cited evidence must survive while later uncited noise is evicted.
+        assert "cit_000000000000" in parsed["citations"]
+        assert "cit_000000000001" not in parsed["citations"]
+
+    asyncio.run(run())

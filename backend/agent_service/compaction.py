@@ -147,6 +147,48 @@ _CITATION = re.compile(
     r'^  - `\[(cit_[^\]]+)\]`(?: \((.+?)\))?(?=: "[^"]*"$|$)(?:: "([^"]*)")?$'
 )
 _PAGE_RANGE = re.compile(r"^pages=(?:(\d+)(?:-(\d+|\?))?|\?-(\d+))$")
+_CITATION_MARKER = re.compile(r"\[(cit_[0-9a-f]{12})\]")
+_CODE_SPAN = re.compile(r"(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)")
+
+
+def extract_cited_ids(msg: object) -> list[str]:
+    """Extract unique citation ids referenced in an assistant message's prose."""
+    if getattr(msg, "role", None) != "assistant":
+        return []
+    seen: set[str] = set()
+    cited: list[str] = []
+    for block in getattr(msg, "content", None) or []:
+        if not isinstance(block, TextBlock) or "cit_" not in block.text:
+            continue
+        for index, part in enumerate(_CODE_SPAN.split(block.text)):
+            if index % 2 == 1:
+                continue
+            for match in _CITATION_MARKER.finditer(part):
+                cid = match.group(1)
+                if cid not in seen:
+                    seen.add(cid)
+                    cited.append(cid)
+    return cited
+
+
+def attach_cited_ids(msg):
+    """Persist structured cited_ids on a terminal assistant message's metadata."""
+    if (
+        getattr(msg, "role", None) != "assistant"
+        or getattr(msg, "finished_reason", None) is None
+    ):
+        return msg
+    cited = extract_cited_ids(msg)
+    if not cited:
+        return msg
+    metadata = dict(getattr(msg, "metadata", None) or {})
+    paper_agent = metadata.get("paper_agent")
+    paper_meta = dict(paper_agent) if isinstance(paper_agent, dict) else {}
+    if paper_meta.get("cited_ids") == cited:
+        return msg
+    paper_meta["cited_ids"] = cited
+    metadata["paper_agent"] = paper_meta
+    return msg.model_copy(update={"metadata": metadata})
 
 
 def _clean_inline(text: str, *, limit: int | None = None) -> str:
@@ -409,10 +451,23 @@ def _collect(papers, citations, name, args, data):
                 continue
             cid = item.get("citation_id")
             if isinstance(cid, str) and cid.startswith("cit_"):
+                pid = item.get("paper_id")
+                paper_title = item.get("paper_title")
+                if (
+                    isinstance(pid, str)
+                    and pid
+                    and isinstance(paper_title, str)
+                    and paper_title.strip()
+                ):
+                    paper = papers.pop(
+                        pid, {"title": None, "pages": [], "images": []}
+                    )
+                    paper["title"] = paper_title
+                    papers[pid] = paper
                 citations.pop(cid, None)
                 snippet = item.get("snippet")
                 citations[cid] = {
-                    "paper_id": item.get("paper_id"),
+                    "paper_id": pid,
                     "title_path": item.get("title_path"),
                     "page_start": item.get("page_start"),
                     "page_end": item.get("page_end"),
@@ -523,6 +578,18 @@ class PaperCompactionMiddleware(MiddlewareBase):
                 }
                 if valid.get(name, False):
                     _collect(papers, citations, name, args, data)
+        for msg, _ in snapshots:
+            if getattr(msg, "role", None) != "assistant":
+                continue
+            paper_meta = (getattr(msg, "metadata", None) or {}).get("paper_agent")
+            cited_ids = (
+                paper_meta.get("cited_ids") if isinstance(paper_meta, dict) else None
+            )
+            if not isinstance(cited_ids, list):
+                continue
+            for cid in cited_ids:
+                if isinstance(cid, str) and cid in citations:
+                    citations[cid] = citations.pop(cid)
         size = getattr(getattr(agent, "model", None), "context_size", 128_000)
         if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
             size = 128_000
