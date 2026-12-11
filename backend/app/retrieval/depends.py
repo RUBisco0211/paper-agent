@@ -14,12 +14,13 @@ from ..service_credentials.depends import CredentialCipherDep
 from ..service_credentials.repo import ServiceCredentialRepository
 from ..service_credentials.service import ServiceCredentialService
 from ..sessions.depends import SessionBindingServiceDep
-from .ports import EmbeddingAdapter
+from .ports import EmbeddingAdapter, RerankAdapter
 from .repo import ChunkRepository
 from .service import (
     BoundPaperService,
     BoundSearchService,
     SearchEmbeddingFactory,
+    SearchRerankFactory,
     SearchService,
 )
 
@@ -64,11 +65,40 @@ SearchEmbeddingFactoryDep = Annotated[
 ]
 
 
+def _build_rerank_adapter(api_key: str) -> RerankAdapter:
+    """Indirection so tests can substitute the rerank provider call."""
+    from app.literature_support.rerank import build_rerank_adapter
+
+    return build_rerank_adapter(api_key=api_key)
+
+
+def get_search_rerank_factory(
+    session: SessionDep,
+    cipher: CredentialCipherDep,
+) -> SearchRerankFactory:
+    """Reuse the user's embedding key: one provider serves both stages."""
+
+    def factory(user_id: UUID) -> RerankAdapter | None:
+        service = ServiceCredentialService(ServiceCredentialRepository(session), cipher)
+        api_key = service.secret(user_id, "embedding", "api_key")
+        if api_key is None:
+            return None
+        return _build_rerank_adapter(api_key)
+
+    return factory
+
+
+SearchRerankFactoryDep = Annotated[
+    SearchRerankFactory, Depends(get_search_rerank_factory)
+]
+
+
 def get_search_service(
     chunks: ChunkRepositoryDep,
     session: SessionDep,
     projects: ProjectRepositoryDep,
     embeddings: SearchEmbeddingFactoryDep,
+    reranks: SearchRerankFactoryDep,
 ) -> SearchService:
     return SearchService(
         chunks,
@@ -81,6 +111,8 @@ def get_search_service(
         max_evidence=settings.max_evidence_chunks,
         max_evidence_per_paper=settings.max_evidence_per_paper,
         evidence_max_chars=settings.evidence_max_chars,
+        rerank_factory=reranks if settings.rerank_enabled else None,
+        rerank_top_n=settings.rerank_top_n,
     )
 
 
