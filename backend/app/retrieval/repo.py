@@ -1,5 +1,6 @@
 """Chunk persistence with PostgreSQL full-text and pgvector recall."""
 
+import re
 from uuid import UUID
 
 from pgvector.sqlalchemy import Vector
@@ -12,11 +13,14 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    case,
+    cast,
     func,
+    or_,
     select,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB, TSQUERY, TSVECTOR
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from ..platform.config import settings
@@ -24,6 +28,10 @@ from ..platform.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from .domain import Chunk, ChunkDraft, ChunkMatch
 
 FTS_CONFIGURATION = "english"
+_CJK_PATTERN = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
+_CJK_TERMS = re.compile(
+    r"[\u4e00-\u9fff\u3400-\u4dbf]+|[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*"
+)
 
 
 class ChunkRecord(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -227,7 +235,47 @@ class ChunkRepository:
     ) -> list[ChunkMatch]:
         if not paper_ids or not query.strip():
             return []
-        tsquery = func.plainto_tsquery(FTS_CONFIGURATION, query)
+        if _CJK_PATTERN.search(query):
+            return self._search_keyword_cjk(
+                paper_ids=paper_ids,
+                query=query,
+                limit=limit,
+            )
+        rows = self._run_fts_query(
+            paper_ids=paper_ids,
+            tsquery=func.websearch_to_tsquery(FTS_CONFIGURATION, query),
+            limit=limit,
+        )
+        if not rows:
+            # plainto_tsquery already returns stemmed lexemes; cast directly
+            # to TSQUERY so English terms are not stemmed a second time.
+            or_query_text = func.replace(
+                cast(func.plainto_tsquery(FTS_CONFIGURATION, query), Text),
+                " & ",
+                " | ",
+            )
+            rows = self._run_fts_query(
+                paper_ids=paper_ids,
+                tsquery=cast(or_query_text, TSQUERY),
+                limit=limit,
+            )
+        return [
+            ChunkMatch(
+                chunk=_to_chunk(record),
+                score=float(score),
+                rank=rank,
+                channel="keyword",
+            )
+            for rank, (record, score) in enumerate(rows, start=1)
+        ]
+
+    def _run_fts_query(
+        self,
+        *,
+        paper_ids: list[UUID],
+        tsquery,
+        limit: int,
+    ) -> list:
         statement = (
             select(
                 ChunkRecord,
@@ -240,11 +288,41 @@ class ChunkRepository:
             .order_by(func.ts_rank(ChunkRecord.search_vector, tsquery).desc())
             .limit(limit)
         )
+        return list(self._session.execute(statement).all())
+
+    def _search_keyword_cjk(
+        self,
+        *,
+        paper_ids: list[UUID],
+        query: str,
+        limit: int,
+    ) -> list[ChunkMatch]:
+        terms = _extract_cjk_terms(query)
+        if not terms:
+            return []
+        searchable = (
+            func.coalesce(ChunkRecord.title_path, "") + " " + ChunkRecord.content
+        )
+        patterns = [f"%{_escape_like(term)}%" for term in terms]
+        predicates = [searchable.ilike(pattern, escape="\\") for pattern in patterns]
+        score_expr = sum(
+            (case((predicate, 1), else_=0) for predicate in predicates),
+            0,
+        ).label("score")
+        statement = (
+            select(ChunkRecord, score_expr)
+            .where(
+                ChunkRecord.paper_id.in_(paper_ids),
+                or_(*predicates),
+            )
+            .order_by(score_expr.desc(), ChunkRecord.chunk_index.asc())
+            .limit(limit)
+        )
         rows = self._session.execute(statement).all()
         return [
             ChunkMatch(
                 chunk=_to_chunk(record),
-                score=float(score),
+                score=float(score) / len(terms),
                 rank=rank,
                 channel="keyword",
             )
@@ -288,6 +366,25 @@ class ChunkRepository:
 
     def rollback(self) -> None:
         self._session.rollback()
+
+
+def _extract_cjk_terms(query: str) -> list[str]:
+    seen: set[str] = set()
+    terms: list[str] = []
+    for raw in _CJK_TERMS.findall(query):
+        token = raw.strip()
+        key = token.lower()
+        if not token or key in seen:
+            continue
+        seen.add(key)
+        terms.append(token)
+        if len(terms) >= 8:
+            break
+    return terms
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _to_chunk(record: ChunkRecord) -> Chunk:

@@ -320,3 +320,134 @@ def test_reindexing_chunks_is_idempotent(
     )
     assert len(response.json()["evidence"]) == 1
     assert "second version" in response.json()["evidence"][0]["snippet"]
+
+
+def test_keyword_search_falls_back_to_or_query_when_long_english_query_misses_a_term(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session: Session,
+    completed_imports,
+) -> None:
+    token = register_user(email="long-query@example.com")["access_token"]
+    paper_id = _upload(client, api_prefix, token, make_pdf())
+    _index_chunks(
+        db_session,
+        user_paper_id=paper_id,
+        contents=[
+            "sparse attention reduces memory complexity on long sequences",
+            "unrelated optimization details for vision backbones",
+        ],
+        indexes=[0, 4],
+    )
+
+    response = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={
+            "query": "sparse attention memory complexity nonexistentterm",
+            "limit": 5,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    evidence = response.json()["evidence"]
+    assert len(evidence) == 1
+    assert "sparse attention reduces memory complexity" in evidence[0]["snippet"]
+
+
+def test_keyword_search_matches_chinese_query_when_vector_channel_is_unavailable(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session: Session,
+    completed_imports,
+) -> None:
+    token = register_user(email="zh-query@example.com")["access_token"]
+    paper_id = _upload(client, api_prefix, token, make_pdf())
+    _index_chunks(
+        db_session,
+        user_paper_id=paper_id,
+        contents=[
+            "本文提出了一种基于稀疏注意力机制的长文本检索方法，显著降低了显存占用。",
+            "实验部分报告了不同数据集上的推理延迟对比。",
+        ],
+        indexes=[0, 4],
+    )
+
+    response = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={"query": "稀疏注意力 显存占用", "limit": 5},
+    )
+
+    assert response.status_code == 200, response.text
+    evidence = response.json()["evidence"]
+    assert len(evidence) == 1
+    assert "稀疏注意力机制" in evidence[0]["snippet"]
+
+
+def test_keyword_search_handles_mixed_cjk_english_and_like_metacharacters_when_querying(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session: Session,
+    completed_imports,
+) -> None:
+    token = register_user(email="mixed-zh@example.com")["access_token"]
+    paper_id = _upload(client, api_prefix, token, make_pdf())
+    _index_chunks(
+        db_session,
+        user_paper_id=paper_id,
+        contents=[
+            "LoRA adapters reduce trainable parameters by 100% in low-rank fine-tuning.",
+            "Unrelated baseline section with dashes - and dots ... only.",
+        ],
+        indexes=[0, 4],
+    )
+
+    mixed = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={"query": "LoRA微调 - 100%", "limit": 5},
+    )
+    assert mixed.status_code == 200, mixed.text
+    evidence = mixed.json()["evidence"]
+    assert len(evidence) == 1
+    assert "LoRA adapters" in evidence[0]["snippet"]
+
+
+def test_keyword_search_avoids_double_stemming_and_handles_stopword_queries_on_or_fallback(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session: Session,
+    completed_imports,
+) -> None:
+    token = register_user(email="stem-or@example.com")["access_token"]
+    paper_id = _upload(client, api_prefix, token, make_pdf())
+    _index_chunks(
+        db_session,
+        user_paper_id=paper_id,
+        contents=["The authors generously released all evaluation checkpoints."],
+    )
+
+    stemmed = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={"query": "generously nonexistentterm", "limit": 5},
+    )
+    assert stemmed.status_code == 200, stemmed.text
+    assert len(stemmed.json()["evidence"]) == 1
+
+    stopwords_only = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={"query": "the and of", "limit": 5},
+    )
+    assert stopwords_only.status_code == 200, stopwords_only.text
+    assert stopwords_only.json()["evidence"] == []

@@ -87,6 +87,8 @@ class ChannelRead(BaseModel):
 
 class EvidenceRead(BaseModel):
     paper_id: UUID
+    paper_title: str | None = None
+    paper_year: int | None = None
     chunk_ids: list[UUID]
     title_path: str | None = None
     snippet: str
@@ -110,6 +112,7 @@ class BoundSearchRequest(BaseModel):
     session_id: UUID
     query: str = Field(min_length=1, max_length=500)
     limit: int = Field(default=8, ge=1, le=20)
+    paper_ids: list[UUID] | None = Field(default=None, max_length=50)
 
 
 class BoundEvidenceRead(EvidenceRead):

@@ -484,3 +484,153 @@ def test_registered_citation_flattens_source_ranges_into_ordered_blocks(
     assert response.json()["source_locations"] == [
         {"block_id": 4, "page": 2, "bbox": [1, 2, 3, 4], "char_start": 0, "char_end": 9}
     ]
+
+
+def test_internal_search_narrows_to_requested_paper_ids_and_attaches_metadata_when_filtered(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session,
+    monkeypatch,
+    completed_imports,
+) -> None:
+    from app.library.repo import PaperRecord
+
+    monkeypatch.setattr(settings, "agent_internal_key", "a" * 64)
+    owner = register_user(email="narrow-owner@example.com")
+    stranger = register_user(email="narrow-stranger@example.com")
+    token = owner["access_token"]
+
+    paper_a = _upload(client, api_prefix, token, make_pdf(page_count=1) + b"\n% paper-a\n")
+    paper_b = _upload(client, api_prefix, token, make_pdf(page_count=1) + b"\n% paper-b\n")
+    paper_out = _upload(client, api_prefix, token, make_pdf(page_count=1) + b"\n% paper-out\n")
+    foreign_paper = _upload(
+        client,
+        api_prefix,
+        stranger["access_token"],
+        make_pdf(page_count=1) + b"\n% foreign\n",
+    )
+
+    for pid, title, year in [
+        (paper_a, "Attention Paper A", 2024),
+        (paper_b, "Attention Paper B", 2025),
+    ]:
+        shared_id = db_session.get(UserPaperRecord, UUID(pid)).paper_id
+        record = db_session.get(PaperRecord, shared_id)
+        record.bibliographic = {"title": title, "year": year}
+        _index_chunks(db_session, user_paper_id=pid, contents=[f"attention marker in {title}"])
+    _index_chunks(db_session, user_paper_id=paper_out, contents=["attention marker outside project"])
+    _index_chunks(db_session, user_paper_id=foreign_paper, contents=["attention marker foreign"])
+    db_session.commit()
+
+    project_id = client.post(
+        f"{api_prefix}/projects",
+        headers=auth_headers(token),
+        json={"name": "Focused"},
+    ).json()["id"]
+    added = client.post(
+        f"{api_prefix}/projects/{project_id}/papers",
+        headers=auth_headers(token),
+        json={"paper_ids": [paper_a, paper_b]},
+    )
+    assert added.status_code in (200, 201), added.text
+
+    session_id = str(uuid4())
+    client.post(
+        f"{api_prefix}/session-bindings",
+        headers=auth_headers(token),
+        json={"session_id": session_id, "project_id": project_id},
+    )
+
+    filtered = client.post(
+        f"{api_prefix}/internal/search",
+        headers={"X-Agent-Internal-Key": "a" * 64},
+        json={
+            "user_id": owner["user"]["id"],
+            "session_id": session_id,
+            "query": "attention",
+            "paper_ids": [paper_a, paper_out, foreign_paper],
+        },
+    )
+    assert filtered.status_code == 200, filtered.text
+    evidence = filtered.json()["evidence"]
+    assert [item["paper_id"] for item in evidence] == [paper_a]
+    assert evidence[0]["paper_title"] == "Attention Paper A"
+    assert evidence[0]["paper_year"] == 2024
+
+    all_out_of_scope = client.post(
+        f"{api_prefix}/internal/search",
+        headers={"X-Agent-Internal-Key": "a" * 64},
+        json={
+            "user_id": owner["user"]["id"],
+            "session_id": session_id,
+            "query": "attention",
+            "paper_ids": [paper_out, foreign_paper],
+        },
+    )
+    assert all_out_of_scope.status_code == 200, all_out_of_scope.text
+    assert all_out_of_scope.json()["evidence"] == []
+
+
+def test_internal_search_relaxes_per_paper_limit_when_filtered_to_single_paper(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session,
+    monkeypatch,
+    completed_imports,
+) -> None:
+    monkeypatch.setattr(settings, "agent_internal_key", "a" * 64)
+    user = register_user(email="single-paper-cap@example.com")
+    token = user["access_token"]
+    paper_a = _upload(client, api_prefix, token, make_pdf(page_count=1) + b"\n% cap-a\n")
+    paper_b = _upload(client, api_prefix, token, make_pdf(page_count=1) + b"\n% cap-b\n")
+    # Non-adjacent indexes keep all 6 chunks distinct after adjacent merge.
+    _index_chunks(
+        db_session,
+        user_paper_id=paper_a,
+        contents=[f"attention result block {i}" for i in range(6)],
+        indexes=[0, 2, 4, 6, 8, 10],
+    )
+    _index_chunks(
+        db_session,
+        user_paper_id=paper_b,
+        contents=["other paper unrelated content"],
+        indexes=[0],
+    )
+    session_id = str(uuid4())
+    client.post(
+        f"{api_prefix}/session-bindings",
+        headers=auth_headers(token),
+        json={"session_id": session_id},
+    )
+
+    unfiltered = client.post(
+        f"{api_prefix}/internal/search",
+        headers={"X-Agent-Internal-Key": "a" * 64},
+        json={
+            "user_id": user["user"]["id"],
+            "session_id": session_id,
+            "query": "attention",
+            "limit": 6,
+        },
+    )
+    assert unfiltered.status_code == 200, unfiltered.text
+    assert len(unfiltered.json()["evidence"]) == settings.max_evidence_per_paper
+
+    filtered = client.post(
+        f"{api_prefix}/internal/search",
+        headers={"X-Agent-Internal-Key": "a" * 64},
+        json={
+            "user_id": user["user"]["id"],
+            "session_id": session_id,
+            "query": "attention",
+            "limit": 6,
+            "paper_ids": [paper_a],
+        },
+    )
+
+    assert filtered.status_code == 200, filtered.text
+    assert len(filtered.json()["evidence"]) == 6

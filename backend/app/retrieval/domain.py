@@ -82,6 +82,8 @@ class Evidence:
     chunk_index: int | None = None
     keyword_rank: int | None = None
     vector_rank: int | None = None
+    paper_title: str | None = None
+    paper_year: int | None = None
 
     def merged_with(self, other: "Evidence", *, max_chars: int) -> "Evidence":
         """Merge an adjacent chunk of the same paper into this evidence."""
@@ -99,6 +101,10 @@ class Evidence:
             chunk_index=self.chunk_index,
             keyword_rank=_min_rank(self.keyword_rank, other.keyword_rank),
             vector_rank=_min_rank(self.vector_rank, other.vector_rank),
+            paper_title=self.paper_title or other.paper_title,
+            paper_year=(
+                self.paper_year if self.paper_year is not None else other.paper_year
+            ),
         )
 
 

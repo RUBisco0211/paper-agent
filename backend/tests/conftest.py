@@ -93,6 +93,12 @@ def isolated_provider_config() -> Iterator[None]:
 @pytest.fixture(scope="session")
 def engine() -> Iterator[Engine]:
     url = settings.resolved_test_database_url
+    database = make_url(url).database or ""
+    if not database.endswith("_test"):
+        raise RuntimeError(
+            "Refusing to run destructive test fixtures against "
+            f"non-test database {database!r}"
+        )
     _ensure_database(url)
     engine = create_engine(url, pool_pre_ping=True)
     with engine.begin() as connection:
@@ -103,6 +109,11 @@ def engine() -> Iterator[Engine]:
 
 
 def _truncate_all(engine: Engine) -> None:
+    database = engine.url.database or ""
+    if not database.endswith("_test"):
+        raise RuntimeError(
+            f"Refusing to truncate non-test database {database!r}"
+        )
     tables = [
         name
         for name in inspect(engine).get_table_names(schema="public")

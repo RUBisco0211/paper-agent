@@ -25,23 +25,32 @@ def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
             },
         )
 
-    async def search_papers(query: str, limit: int = 8) -> dict:
+    async def search_papers(
+        query: str,
+        limit: int = 8,
+        paper_ids: list[str] | None = None,
+    ) -> dict:
         """Search paper evidence in this session; returns registered citation IDs.
 
-        The library is indexed with a multilingual embedding model, so query
-        in the user's own language and keep technical terms as written. If
-        status is degraded, explain that only the available retrieval channel
-        contributed; details are English phrases.
+        Pass `paper_ids` to focus on one or a few specific papers already in
+        this session (for example when the user mentions a paper or compares
+        selected papers). The library is indexed with a multilingual embedding
+        model, so query in the user's own language and keep technical terms as
+        written. If status is degraded to keyword-only recall, prefer short
+        core technical terms and note that only the available channel ran.
         """
+        payload: dict[str, object] = {
+            "user_id": user_id,
+            "session_id": session_id,
+            "query": query,
+            "limit": max(1, min(limit, 20)),
+        }
+        if paper_ids:
+            payload["paper_ids"] = paper_ids
         return await business_request(
             "POST",
             "search",
-            json={
-                "user_id": user_id,
-                "session_id": session_id,
-                "query": query,
-                "limit": max(1, min(limit, 20)),
-            },
+            json=payload,
         )
 
     async def read_paper(paper_id: str, page: int) -> dict:

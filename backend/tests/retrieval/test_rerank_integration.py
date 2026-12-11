@@ -211,3 +211,35 @@ def test_disabled_rerank_adds_no_channel(
 
     assert response.status_code == 200, response.text
     assert "rerank" not in response.json()["channels"]
+
+
+def test_reranker_is_skipped_when_recall_returns_no_candidates(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    completed_imports,
+) -> None:
+    stub = StubRerank({})
+    _wire(client, monkeypatch, stub)
+
+    token = register_user(email="rerank-empty@example.com")["access_token"]
+    _save_key(client, api_prefix, token)
+    paper_id = _upload(client, api_prefix, token, make_pdf())
+    _index_chunks_at(
+        db_session,
+        user_paper_id=paper_id,
+        entries=[(0, "alpha attention")],
+    )
+
+    response = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={"query": "completelyunmatchedterm", "scope": "library"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["evidence"] == []
+    assert stub.calls == []

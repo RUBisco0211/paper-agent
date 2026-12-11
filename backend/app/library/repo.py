@@ -321,6 +321,14 @@ class PaperRepository:
         ).all()
         return [_to_user_paper(record) for record in records]
 
+    def papers_by_ids(self, paper_ids: list[UUID]) -> dict[UUID, Paper]:
+        if not paper_ids:
+            return {}
+        records = self._session.scalars(
+            select(PaperRecord).where(PaperRecord.id.in_(paper_ids)),
+        ).all()
+        return {record.id: _to_paper(record) for record in records}
+
     def entries_for_paper(self, paper_id: UUID) -> list[UserPaper]:
         """Every user entry that currently points at one shared paper."""
         records = self._session.scalars(

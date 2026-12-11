@@ -47,6 +47,8 @@ def _channel_reads(channels) -> dict[str, ChannelRead]:
 def _evidence_fields(item) -> dict:
     return {
         "paper_id": item.paper_id,
+        "paper_title": item.paper_title,
+        "paper_year": item.paper_year,
         "chunk_ids": item.chunk_ids,
         "title_path": item.title_path,
         "snippet": item.snippet,
@@ -149,6 +151,7 @@ def search_bound_session(
         session_id=payload.session_id,
         query=payload.query,
         limit=payload.limit,
+        paper_ids=payload.paper_ids,
     )
     return BoundSearchResponse(
         scope=scope,

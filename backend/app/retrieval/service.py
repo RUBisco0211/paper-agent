@@ -17,6 +17,7 @@ from app.literature_support.evidence.rerank import (
     combine_reranked,
 )
 
+from ..library.domain import Paper
 from ..library.repo import PaperRepository
 from ..library.service import LibraryEntry, PaperLibraryService
 from ..platform.config import settings
@@ -86,6 +87,7 @@ class BoundSearchService:
         session_id: UUID,
         query: str,
         limit: int,
+        paper_ids: list[UUID] | None = None,
     ) -> tuple[SearchOutcome, SearchScope]:
         binding = self._bindings.require(session_id=session_id, user_id=user_id)
         scope = (
@@ -98,6 +100,7 @@ class BoundSearchService:
             query=query,
             scope=scope,
             project_id=binding.project_id,
+            paper_ids=paper_ids,
             limit=limit,
         )
         for evidence in outcome.evidence:
@@ -430,11 +433,20 @@ class SearchService:
             k=self._rrf_k,
         )
         fused = self._rerank(user_id, query, fused, reports)
+        effective_limit = min(limit, self._max_evidence)
+        effective_max_per_paper = (
+            max(self._max_evidence_per_paper, effective_limit)
+            if len(shared_paper_ids) == 1
+            else self._max_evidence_per_paper
+        )
         evidence = apply_budgets(
             fused,
-            max_evidence=min(limit, self._max_evidence),
-            max_per_paper=self._max_evidence_per_paper,
+            max_evidence=effective_limit,
+            max_per_paper=effective_max_per_paper,
             max_chars=self._evidence_max_chars,
+        )
+        papers_by_id = self._papers.papers_by_ids(
+            list({item.paper_id for item in evidence})
         )
         logger.info(
             "service.retrieval.searched",
@@ -448,7 +460,9 @@ class SearchService:
         # shared paper id never reaches a client.
         return SearchOutcome(
             status=_overall_status(reports),
-            evidence=[_user_facing(item, authorized) for item in evidence],
+            evidence=[
+                _user_facing(item, authorized, papers_by_id) for item in evidence
+            ],
             channels=reports,
         )
 
@@ -641,10 +655,11 @@ class SearchService:
             if project is None or project.user_id != user_id:
                 raise NotFoundError("项目不存在", code=ErrorCode.PROJECT_NOT_FOUND)
             member_ids = list(self._projects.paper_ids_of(project_id))
-            return self._papers.paper_scope_of_entries(
+            scope_map = self._papers.paper_scope_of_entries(
                 user_id=user_id,
                 user_paper_ids=member_ids,
             )
+            return _narrow_scope(scope_map, paper_ids)
 
         if scope is SearchScope.PAPER:
             requested = paper_ids or []
@@ -661,7 +676,23 @@ class SearchService:
                 user_paper_ids=requested,
             )
 
-        return self._papers.paper_scope_for_user(user_id)
+        scope_map = self._papers.paper_scope_for_user(user_id)
+        return _narrow_scope(scope_map, paper_ids)
+
+
+def _narrow_scope(
+    scope_map: dict[UUID, UUID],
+    paper_ids: list[UUID] | None,
+) -> dict[UUID, UUID]:
+    """Intersect an already-authorized scope with caller-requested entry ids."""
+    if not paper_ids:
+        return scope_map
+    allowed = set(paper_ids)
+    return {
+        shared_id: entry_id
+        for shared_id, entry_id in scope_map.items()
+        if entry_id in allowed
+    }
 
 
 def _overall_status(reports: dict[str, ChannelReport]) -> SearchStatus:
@@ -673,8 +704,15 @@ def _overall_status(reports: dict[str, ChannelReport]) -> SearchStatus:
     return SearchStatus.UNAVAILABLE
 
 
-def _user_facing(evidence: Evidence, authorized: dict[UUID, UUID]) -> Evidence:
+def _user_facing(
+    evidence: Evidence,
+    authorized: dict[UUID, UUID],
+    papers_by_id: dict[UUID, Paper],
+) -> Evidence:
+    paper = papers_by_id.get(evidence.paper_id)
     return replace(
         evidence,
         paper_id=authorized.get(evidence.paper_id, evidence.paper_id),
+        paper_title=paper.title if paper is not None else None,
+        paper_year=paper.year if paper is not None else None,
     )
