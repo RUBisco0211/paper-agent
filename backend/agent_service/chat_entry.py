@@ -15,12 +15,13 @@ from agentscope.app._manager import ChatRunRegistry
 from agentscope.app._router._chat import chat as upstream_chat
 from agentscope.app._router._chat import chat_router
 from agentscope.app._router._schema import ChatRequest, ChatTriggerResponse
-from agentscope.app._service import ChatService
+from agentscope.app._service import ChatService, ResourceAccessService, get_model
 from agentscope.app.deps import (
     get_chat_run_registry,
     get_chat_service,
     get_current_user_id,
     get_message_bus,
+    get_resource_access_service,
     get_storage,
 )
 from agentscope.app.message_bus import MessageBus
@@ -29,13 +30,13 @@ from agentscope.message import Base64Source, DataBlock, TextBlock, UserMsg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
+from .paper_agent import model_supports_images
 from .quoted_chat import (
     MessageQuote,
     PaperMention,
     PaperQuote,
     Quote,
     apply_mentions,
-    image_model_unavailable,
     render_quoted_content,
     validate_message_quote,
 )
@@ -47,6 +48,7 @@ StorageDep = Annotated[StorageBase, Depends(get_storage)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 RegistryDep = Annotated[ChatRunRegistry, Depends(get_chat_run_registry)]
 MessageBusDep = Annotated[MessageBus, Depends(get_message_bus)]
+AccessDep = Annotated[ResourceAccessService, Depends(get_resource_access_service)]
 
 
 class ChatEntryRequest(ChatRequest):
@@ -80,6 +82,7 @@ async def chat(
     chat_service: ChatServiceDep,
     registry: RegistryDep,
     message_bus: MessageBusDep,
+    access: AccessDep,
 ) -> ChatTriggerResponse:
     if not request.references and not request.mentions:
         return await upstream_chat(
@@ -107,8 +110,18 @@ async def chat(
         isinstance(ref, PaperQuote) and ref.include_image
         for ref in request.references
     ):
-        model = session.config.chat_model_config
-        if image_model_unavailable(model.type if model else None):
+        model_config = session.config.chat_model_config
+        if model_config is None:
+            raise HTTPException(
+                422, "当前模型不支持图片，请切换支持图片输入的模型后重试"
+            )
+        try:
+            model = await get_model(user_id, model_config, access)
+        except Exception as exc:
+            raise HTTPException(
+                422, "当前模型暂不可用，请检查模型配置后重试"
+            ) from exc
+        if not model_supports_images(model):
             raise HTTPException(
                 422, "当前模型不支持图片，请切换支持图片输入的模型后重试"
             )

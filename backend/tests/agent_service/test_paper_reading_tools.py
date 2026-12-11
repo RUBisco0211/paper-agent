@@ -54,7 +54,37 @@ def _tool(name):
 def test_library_tools_expose_page_and_figure_readers_when_built() -> None:
     names = {tool.name for tool in build_library_tools(str(uuid4()), str(uuid4()))}
 
-    assert names == {"list_papers", "search_papers", "read_paper", "read_paper_image"}
+    assert names == {
+        "list_papers",
+        "search_papers",
+        "get_paper_outline",
+        "read_paper",
+        "read_paper_image",
+    }
+
+
+def test_outline_tool_calls_internal_outline_endpoint_when_invoked(monkeypatch) -> None:
+    recorded = _calls(monkeypatch)
+    paper_id = str(uuid4())
+
+    asyncio.run(_tool("get_paper_outline")(paper_id=paper_id))
+
+    method, path, kwargs = recorded[0]
+    assert (method, path) == ("POST", "paper-outline")
+    assert kwargs["json"]["paper_id"] == paper_id
+
+
+def test_page_reader_forwards_start_block_id_when_continuing_a_truncated_page(
+    monkeypatch,
+) -> None:
+    recorded = _calls(monkeypatch)
+    paper_id = str(uuid4())
+
+    asyncio.run(_tool("read_paper")(paper_id=paper_id, page=2, start_block_id=15))
+
+    method, path, kwargs = recorded[0]
+    assert (method, path) == ("POST", "paper-page")
+    assert kwargs["json"]["start_block_id"] == 15
 
 
 def test_page_reader_asks_for_one_page_of_the_named_paper(monkeypatch) -> None:

@@ -184,13 +184,32 @@ class BoundPaperService:
         session_id: UUID,
         user_paper_id: UUID,
         page: int,
+        start_block_id: int | None = None,
     ) -> dict:
         """Read one PDF page; the page text is not registered as a citation."""
         self._require_scoped_entry(
             user_id=user_id, session_id=session_id, user_paper_id=user_paper_id
         )
         return self._library.read_page(
-            user_id=user_id, user_paper_id=user_paper_id, page=page
+            user_id=user_id,
+            user_paper_id=user_paper_id,
+            page=page,
+            start_block_id=start_block_id,
+        )
+
+    def read_outline(
+        self,
+        *,
+        user_id: UUID,
+        session_id: UUID,
+        user_paper_id: UUID,
+    ) -> dict:
+        """Read a paper's metadata, section headings, figures, and tables."""
+        self._require_scoped_entry(
+            user_id=user_id, session_id=session_id, user_paper_id=user_paper_id
+        )
+        return self._library.read_outline(
+            user_id=user_id, user_paper_id=user_paper_id
         )
 
     def read_image(
@@ -340,7 +359,10 @@ class BoundPaperService:
                     "authors": entry.paper.authors[:5] if entry.paper else [],
                     "year": entry.paper.year if entry.paper else None,
                     "venue": entry.paper.venue if entry.paper else None,
+                    "page_count": entry.paper.page_count if entry.paper else None,
                     "has_parsed": entry.capabilities.has_parsed,
+                    "has_index": entry.capabilities.has_index,
+                    "has_embedding": entry.capabilities.has_embedding,
                 }
                 for entry in entries
             ],

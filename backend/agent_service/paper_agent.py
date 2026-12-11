@@ -14,7 +14,13 @@ from .tools.base import (
 )
 
 LIBRARY_TOOLS = frozenset(
-    {"list_papers", "search_papers", "read_paper", "read_paper_image"}
+    {
+        "list_papers",
+        "search_papers",
+        "get_paper_outline",
+        "read_paper",
+        "read_paper_image",
+    }
 )
 WEB_TOOLS = frozenset({"web_search", "web_fetch", "web_extract_excerpt"})
 DISCOVERY_TOOLS = frozenset({"discover_papers", "import_selected_papers"})
@@ -29,8 +35,12 @@ READING_GUIDANCE = """
 
 ## Reading the library
 - Locate evidence with `search_papers` first. Only its results carry citation IDs.
+- Use `get_paper_outline(paper_id)` when you need a paper's abstract, section
+  page numbers, or figure/table index before jumping to a page.
 - Use `read_paper` only when a search misses the answer, when you need
   continuous context around an excerpt, or when the user names a paper or page.
+  If a dense page is truncated and returns `next_block_id`, pass it back as
+  `start_block_id` to continue reading the rest of that page.
 - Text from `read_paper` is for understanding. It is not citable: never cite it
   and never invent a citation ID for it. Cite only evidence from `search_papers`.
 - Figures appear in page text as `[图片 | block N | 第P页]`. Read one with
@@ -41,11 +51,14 @@ READING_GUIDANCE = """
 """
 
 
-def _model_supports_images(model: object) -> bool:
+def model_supports_images(model: object) -> bool:
     """Read the media types the current model's formatter forwards."""
     formatter = getattr(model, "formatter", None)
     media_types = getattr(formatter, "supported_input_media_types", None) or []
     return any(str(item).startswith("image/") for item in media_types)
+
+
+_model_supports_images = model_supports_images
 
 
 class FixedProjectToolkit(Toolkit):

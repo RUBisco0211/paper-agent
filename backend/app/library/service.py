@@ -14,7 +14,11 @@ from app.literature_support.importing.blocks import (
     image_path_of,
     normalize_image_path,
 )
-from app.literature_support.importing.pages import build_page, count_pages
+from app.literature_support.importing.pages import (
+    build_outline,
+    build_page,
+    count_pages,
+)
 from app.literature_support.importing.pdf import ensure_pdf_magic, inspect_pdf
 from app.literature_support.importing.text import detect_identifiers
 from app.literature_support.scholar.identifiers import Identifier
@@ -248,7 +252,12 @@ class PaperLibraryService:
         return "image/jpeg" if suffix in {"jpg", "jpeg"} else f"image/{suffix}"
 
     def read_page(
-        self, *, user_id: UUID, user_paper_id: UUID, page: int
+        self,
+        *,
+        user_id: UUID,
+        user_paper_id: UUID,
+        page: int,
+        start_block_id: int | None = None,
     ) -> dict:
         """Render one PDF page of the parsed document for the agent reader."""
         entry = self._require_entry(user_id=user_id, user_paper_id=user_paper_id)
@@ -261,14 +270,49 @@ class PaperLibraryService:
         total_pages = count_pages(content)
         if page < 1 or page > total_pages:
             raise ValidationError(f"页码超出范围，该文献共 {total_pages} 页")
-        return {
-            "title": paper.title,
-            **build_page(
+        try:
+            rendered = build_page(
                 content,
                 page,
                 max_chars=self._page_max_chars,
                 unreadable_image_ids=self._unreadable_image_ids(manifest, content),
-            ),
+                start_block_id=start_block_id,
+            )
+        except ValueError as exc:
+            raise ValidationError("起始块编号不在该页范围内") from exc
+        return {"title": paper.title, **rendered}
+
+    def read_outline(
+        self, *, user_id: UUID, user_paper_id: UUID
+    ) -> dict:
+        """Extract metadata, section headings, figures, and tables for navigation."""
+        entry = self._require_entry(user_id=user_id, user_paper_id=user_paper_id)
+        paper = entry.paper
+        if paper is None or not paper.artifact_manifest_key:
+            raise NotFoundError(
+                "该文献还没有可读取的正文", code=ErrorCode.PAPER_NOT_FOUND
+            )
+        manifest, content = self._load_document(paper)
+        outline = build_outline(
+            content,
+            unreadable_image_ids=self._unreadable_image_ids(manifest, content),
+        )
+        abstract = paper.abstract
+        if isinstance(abstract, str) and len(abstract) > 1500:
+            abstract = abstract[:1500].rstrip() + "…"
+        return {
+            "paper_id": user_paper_id,
+            "title": paper.title,
+            "authors": paper.authors[:10],
+            "year": paper.year,
+            "venue": paper.venue,
+            "doi": paper.doi,
+            "arxiv_id": paper.arxiv_id,
+            "abstract": abstract,
+            "total_pages": outline["total_pages"] or paper.page_count,
+            "sections": outline["sections"],
+            "figures": outline["figures"],
+            "tables": outline["tables"],
         }
 
     def read_markdown(self, *, user_id: UUID, user_paper_id: UUID) -> str:

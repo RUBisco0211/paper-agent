@@ -1,13 +1,15 @@
+from types import SimpleNamespace
+
 import pytest
 from agentscope.message import AssistantMsg, TextBlock
 from pydantic import ValidationError
 
+from agent_service.paper_agent import model_supports_images
 from agent_service.quoted_chat import (
     MessageQuote,
     PaperQuote,
     QuotedChatRequest,
     apply_mentions,
-    image_model_unavailable,
     render_quoted_content,
     validate_message_quote,
 )
@@ -75,9 +77,16 @@ def test_image_quote_allows_captionless_block_with_empty_comment():
     assert "图片或图表" in render_quoted_content("", [quote])
 
 
-def test_image_quote_rejects_a_provider_that_discards_image_blocks():
-    assert image_model_unavailable("deepseek_credential")
-    assert not image_model_unavailable("openai_credential")
+def test_image_capability_checks_formatter_media_types_instead_of_provider_names():
+    text_only = SimpleNamespace(
+        formatter=SimpleNamespace(supported_input_media_types=["text/plain"])
+    )
+    multimodal = SimpleNamespace(
+        formatter=SimpleNamespace(supported_input_media_types=["image/png", "image/jpeg"])
+    )
+    assert not model_supports_images(text_only)
+    assert model_supports_images(multimodal)
+    assert not model_supports_images(object())
 
 
 def test_pdf_quote_preserves_many_rectangles_only_in_metadata():

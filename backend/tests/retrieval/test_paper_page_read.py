@@ -454,3 +454,216 @@ def test_paper_reference_is_rejected_when_the_paper_is_out_of_scope(
     )
 
     assert response.status_code == 404
+
+
+def test_outline_returns_metadata_sections_and_figures_when_paper_is_in_scope(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    storage,
+    db_session,
+    completed_imports,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "agent_internal_key", INTERNAL_KEY)
+    user = register_user(email="outline-ok@example.com")
+    paper_id = _upload(
+        client, api_prefix, user["access_token"], make_pdf(page_count=3)
+    )
+    user_paper = db_session.get(UserPaperRecord, UUID(paper_id))
+    paper = db_session.get(PaperRecord, user_paper.paper_id)
+    paper.bibliographic = {
+        "title": "Structured Reading Paper",
+        "authors": ["Alice", "Bob"],
+        "year": 2025,
+        "venue": "NeurIPS",
+        "abstract": "Short abstract text.",
+    }
+    paper.doi = "10.1000/test-outline"
+    db_session.commit()
+
+    _seed_artifacts(
+        db_session,
+        storage,
+        paper_id,
+        content=[
+            {"type": "title", "text_level": 1, "page_idx": 0, "text": "1 Introduction"},
+            {"type": "text", "page_idx": 0, "text": "Intro paragraph."},
+            {"type": "title", "text_level": 2, "page_idx": 1, "text": "2.1 Method"},
+            {
+                "type": "image",
+                "page_idx": 1,
+                "img_path": "images/figure-1.png",
+                "img_caption": ["Figure 1: architecture"],
+            },
+            {
+                "type": "table",
+                "page_idx": 2,
+                "table_caption": ["Table 1: main results"],
+                "table_body": "<table><tr><td>95.2</td></tr></table>",
+            },
+        ],
+    )
+    session_id = _bound_session(client, api_prefix, user["access_token"])
+
+    response = client.post(
+        f"{api_prefix}/internal/paper-outline",
+        headers={"X-Agent-Internal-Key": INTERNAL_KEY},
+        json={
+            "user_id": user["user"]["id"],
+            "session_id": session_id,
+            "paper_id": paper_id,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["paper_id"] == paper_id
+    assert body["title"] == "Structured Reading Paper"
+    assert body["year"] == 2025
+    assert body["doi"] == "10.1000/test-outline"
+    assert body["abstract"] == "Short abstract text."
+    assert body["total_pages"] == 3
+    assert body["sections"] == [
+        {"level": 1, "title": "1 Introduction", "page": 1, "block_id": 0},
+        {"level": 2, "title": "2.1 Method", "page": 2, "block_id": 2},
+    ]
+    assert body["figures"] == [
+        {"block_id": 3, "page": 2, "caption": "Figure 1: architecture"}
+    ]
+    assert body["tables"] == [
+        {"block_id": 4, "page": 3, "caption": "Table 1: main results"}
+    ]
+    assert db_session.query(BoundCitationRecord).count() == 0
+
+
+def test_outline_rejects_a_paper_outside_the_bound_project_when_scope_is_project(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    storage,
+    db_session,
+    completed_imports,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "agent_internal_key", INTERNAL_KEY)
+    user = register_user(email="outline-scope@example.com")
+    token = user["access_token"]
+    paper_id = _upload(client, api_prefix, token, make_pdf(page_count=1))
+    _seed_artifacts(db_session, storage, paper_id)
+    project_id = client.post(
+        f"{api_prefix}/projects",
+        headers=auth_headers(token),
+        json={"name": "Empty Project"},
+    ).json()["id"]
+    session_id = str(uuid4())
+    client.post(
+        f"{api_prefix}/session-bindings",
+        headers=auth_headers(token),
+        json={"session_id": session_id, "project_id": project_id},
+    )
+
+    response = client.post(
+        f"{api_prefix}/internal/paper-outline",
+        headers={"X-Agent-Internal-Key": INTERNAL_KEY},
+        json={
+            "user_id": user["user"]["id"],
+            "session_id": session_id,
+            "paper_id": paper_id,
+        },
+    )
+
+    assert response.status_code == 404
+
+
+def test_page_read_continues_from_next_block_id_when_a_dense_page_is_truncated(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    storage,
+    db_session,
+    completed_imports,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "agent_internal_key", INTERNAL_KEY)
+    monkeypatch.setattr(settings, "paper_page_max_chars", 80)
+    user = register_user(email="page-cont@example.com")
+    paper_id = _upload(
+        client, api_prefix, user["access_token"], make_pdf(page_count=1)
+    )
+    _seed_artifacts(
+        db_session,
+        storage,
+        paper_id,
+        content=[
+            {"type": "text", "page_idx": 0, "text": "A" * 50},
+            {"type": "text", "page_idx": 0, "text": "B" * 50},
+            {"type": "text", "page_idx": 0, "text": "TAIL-MARKER"},
+        ],
+    )
+    session_id = _bound_session(client, api_prefix, user["access_token"])
+
+    first = client.post(
+        f"{api_prefix}/internal/paper-page",
+        headers={"X-Agent-Internal-Key": INTERNAL_KEY},
+        json={
+            "user_id": user["user"]["id"],
+            "session_id": session_id,
+            "paper_id": paper_id,
+            "page": 1,
+        },
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert first_body["truncated"] is True
+    assert first_body["next_block_id"] == 1
+    assert "TAIL-MARKER" not in first_body["markdown"]
+
+    second = client.post(
+        f"{api_prefix}/internal/paper-page",
+        headers={"X-Agent-Internal-Key": INTERNAL_KEY},
+        json={
+            "user_id": user["user"]["id"],
+            "session_id": session_id,
+            "paper_id": paper_id,
+            "page": 1,
+            "start_block_id": first_body["next_block_id"],
+        },
+    )
+    assert second.status_code == 200, second.text
+    second_body = second.json()
+    assert second_body["truncated"] is False
+    assert second_body["next_block_id"] is None
+    assert "TAIL-MARKER" in second_body["markdown"]
+
+
+def test_bound_list_papers_exposes_page_count_and_real_capabilities_when_listed(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    completed_imports,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "agent_internal_key", INTERNAL_KEY)
+    user = register_user(email="list-caps@example.com")
+    paper_id = _upload(
+        client, api_prefix, user["access_token"], make_pdf(page_count=3)
+    )
+    session_id = _bound_session(client, api_prefix, user["access_token"])
+
+    response = client.get(
+        f"{api_prefix}/internal/papers",
+        headers={"X-Agent-Internal-Key": INTERNAL_KEY},
+        params={"user_id": user["user"]["id"], "session_id": session_id},
+    )
+
+    assert response.status_code == 200, response.text
+    item = next(p for p in response.json()["papers"] if p["paper_id"] == paper_id)
+    assert item["page_count"] == 3
+    assert item["has_parsed"] is True
+    assert "has_index" in item
+    assert "has_embedding" in item

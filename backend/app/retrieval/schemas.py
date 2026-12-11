@@ -35,6 +35,7 @@ class PaperPageRequest(BaseModel):
     session_id: UUID
     paper_id: UUID
     page: int = Field(ge=1)
+    start_block_id: int | None = Field(default=None, ge=0)
 
 
 class PageImageRead(BaseModel):
@@ -51,6 +52,47 @@ class PaperPageRead(BaseModel):
     truncated: bool
     partial_block_id: int | None = None
     omitted_block_ids: list[int]
+    next_block_id: int | None = None
+
+
+class PaperOutlineRequest(BaseModel):
+    user_id: UUID
+    session_id: UUID
+    paper_id: UUID
+
+
+class OutlineSectionRead(BaseModel):
+    level: int
+    title: str
+    page: int
+    block_id: int
+
+
+class OutlineFigureRead(BaseModel):
+    block_id: int
+    page: int
+    caption: str | None = None
+
+
+class OutlineTableRead(BaseModel):
+    block_id: int
+    page: int
+    caption: str | None = None
+
+
+class PaperOutlineRead(BaseModel):
+    paper_id: UUID
+    title: str | None = None
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    doi: str | None = None
+    arxiv_id: str | None = None
+    abstract: str | None = None
+    total_pages: int
+    sections: list[OutlineSectionRead] = Field(default_factory=list)
+    figures: list[OutlineFigureRead] = Field(default_factory=list)
+    tables: list[OutlineTableRead] = Field(default_factory=list)
 
 
 class PaperImageRequest(BaseModel):

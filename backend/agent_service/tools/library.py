@@ -10,9 +10,9 @@ def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
     async def list_papers(limit: int = 20, offset: int = 0) -> dict:
         """List papers in this session's authorized library or project scope.
 
-        Each paper includes capabilities: has_fulltext says whether parsing is
-        ready, has_keyword_index whether chunks are indexed, and has_embedding
-        whether vectors are ready. Check these before searching its evidence.
+        Each paper includes `page_count` and capabilities: `has_parsed` says
+        whether parsed pages are ready, `has_index` whether chunks are indexed,
+        and `has_embedding` whether vectors are ready.
         """
         return await business_request(
             "GET",
@@ -53,25 +53,51 @@ def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
             json=payload,
         )
 
-    async def read_paper(paper_id: str, page: int) -> dict:
-        """Read one page of a paper's parsed full text.
+    async def get_paper_outline(paper_id: str) -> dict:
+        """Inspect a paper's metadata, section headings, and figure/table list.
 
-        Use this only when a search does not answer the question, when you need
-        continuous context around an excerpt, or when the user names a specific
-        paper or page. The page text is for understanding: it carries no
-        citation ID, so never cite it directly and never invent one. Cite only
-        evidence returned by search_papers. Figures on the page are listed with
-        their block ids; read one with read_paper_image.
+        Use this before `read_paper` when you need to find which page holds a
+        specific section, table, or figure, or when you want the paper's full
+        metadata and abstract. Outline output carries no citation IDs.
         """
         return await business_request(
             "POST",
-            "paper-page",
+            "paper-outline",
             json={
                 "user_id": user_id,
                 "session_id": session_id,
                 "paper_id": paper_id,
-                "page": page,
             },
+        )
+
+    async def read_paper(
+        paper_id: str,
+        page: int,
+        start_block_id: int | None = None,
+    ) -> dict:
+        """Read one page of a paper's parsed full text.
+
+        Use this only when a search does not answer the question, when you need
+        continuous context around an excerpt, or when the user names a specific
+        paper or page. If `truncated` is true and `next_block_id` is present,
+        pass `start_block_id=next_block_id` to continue reading the rest of the
+        same page. The page text is for understanding: it carries no citation
+        ID, so never cite it directly and never invent one. Cite only evidence
+        returned by search_papers. Figures on the page are listed with their
+        block ids; read one with read_paper_image.
+        """
+        payload: dict[str, object] = {
+            "user_id": user_id,
+            "session_id": session_id,
+            "paper_id": paper_id,
+            "page": page,
+        }
+        if start_block_id is not None:
+            payload["start_block_id"] = start_block_id
+        return await business_request(
+            "POST",
+            "paper-page",
+            json=payload,
         )
 
     async def read_paper_image(paper_id: str, block_id: int) -> dict:
@@ -94,7 +120,7 @@ def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
 
     return [
         PaperReadTool(func, is_read_only=True, is_concurrency_safe=True)
-        for func in (list_papers, search_papers, read_paper)
+        for func in (list_papers, search_papers, get_paper_outline, read_paper)
     ] + [
         PaperImageTool(
             read_paper_image, is_read_only=True, is_concurrency_safe=True

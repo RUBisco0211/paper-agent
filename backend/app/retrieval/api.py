@@ -22,6 +22,8 @@ from .schemas import (
     EvidenceRead,
     PaperImageRead,
     PaperImageRequest,
+    PaperOutlineRead,
+    PaperOutlineRequest,
     PaperPageRead,
     PaperPageRequest,
     QuoteReferenceResolved,
@@ -108,6 +110,21 @@ def list_bound_papers(
     )
 
 
+@router.post("/internal/paper-outline", response_model=PaperOutlineRead)
+def read_bound_paper_outline(
+    payload: PaperOutlineRequest,
+    _auth: AgentInternalAuth,
+    service: BoundPaperServiceDep,
+) -> PaperOutlineRead:
+    return PaperOutlineRead(
+        **service.read_outline(
+            user_id=payload.user_id,
+            session_id=payload.session_id,
+            user_paper_id=payload.paper_id,
+        )
+    )
+
+
 @router.post("/internal/paper-page", response_model=PaperPageRead)
 def read_bound_paper_page(
     payload: PaperPageRequest,
@@ -120,6 +137,7 @@ def read_bound_paper_page(
             session_id=payload.session_id,
             user_paper_id=payload.paper_id,
             page=payload.page,
+            start_block_id=payload.start_block_id,
         )
     )
 

@@ -424,7 +424,7 @@ def _collect(papers, citations, name, args, data):
     if name == "list_papers":
         items = data.get("papers", [])
         items = items if isinstance(items, list) else []
-    elif name in ("read_paper", "read_paper_image"):
+    elif name in ("get_paper_outline", "read_paper", "read_paper_image"):
         items = [{**args, **data}]
     else:
         return
@@ -512,6 +512,8 @@ class PaperCompactionMiddleware(MiddlewareBase):
                     isinstance(page, int) and not isinstance(page, bool) and page > 0
                 )
                 valid = {
+                    "get_paper_outline": isinstance(data.get("sections"), list)
+                    and data.get("status") != "error",
                     "read_paper": valid_page and isinstance(data.get("markdown"), str),
                     "read_paper_image": valid_page and data.get("status") != "error",
                     "search_papers": isinstance(data.get("evidence"), list)

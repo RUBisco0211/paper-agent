@@ -101,8 +101,3 @@ def apply_mentions(text: str, mentions: dict[int, dict]) -> str:
             f"@《{title}》(paper:{resolved['user_paper_id']}){suffix}",
         )
     return text
-
-
-def image_model_unavailable(model_type: str | None) -> bool:
-    """Reject the provider whose formatter discards image data blocks."""
-    return (model_type or "").removesuffix("_credential") == "deepseek"

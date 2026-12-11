@@ -10,6 +10,7 @@ from .blocks import block_full_text, image_path_of
 IMAGE_TYPES = frozenset({"image", "chart"})
 FORMULA_TYPES = frozenset({"equation", "formula", "equation_interline"})
 TABLE_TYPES = frozenset({"table"})
+HEADING_TYPES = frozenset({"title", "heading"})
 
 TRUNCATED_NOTE = "\n\n[本页其余内容超出单次读取上限，未返回]"
 
@@ -25,12 +26,95 @@ def count_pages(content_list: list[dict]) -> int:
     return max(pages) + 1 if pages else 0
 
 
+def build_outline(
+    content_list: list[dict],
+    *,
+    unreadable_image_ids: frozenset[int] = frozenset(),
+    max_sections: int = 100,
+    max_figures: int = 60,
+    max_tables: int = 60,
+) -> dict:
+    """Extract section headings plus figure and table indices from MinerU blocks."""
+    sections: list[dict] = []
+    figures: list[dict] = []
+    tables: list[dict] = []
+
+    for block_id, block in enumerate(content_list):
+        if not isinstance(block, dict):
+            continue
+        page_idx = block.get("page_idx")
+        if not isinstance(page_idx, int) or page_idx < 0:
+            continue
+        page = page_idx + 1
+        kind = str(block.get("type") or "other").lower()
+
+        if _is_heading(block, kind) and len(sections) < max_sections:
+            title = block_full_text(block).strip()
+            if title:
+                raw_level = block.get("text_level")
+                level = (
+                    raw_level
+                    if isinstance(raw_level, int) and raw_level > 0
+                    else 1
+                )
+                sections.append(
+                    {
+                        "level": level,
+                        "title": title[:200],
+                        "page": page,
+                        "block_id": block_id,
+                    }
+                )
+        elif (
+            kind in IMAGE_TYPES
+            and image_path_of(block) is not None
+            and block_id not in unreadable_image_ids
+            and len(figures) < max_figures
+        ):
+            caption = _caption(block)
+            figures.append(
+                {
+                    "block_id": block_id,
+                    "page": page,
+                    "caption": caption[:240] if caption else None,
+                }
+            )
+        elif kind in TABLE_TYPES and len(tables) < max_tables:
+            caption = _caption(block)
+            tables.append(
+                {
+                    "block_id": block_id,
+                    "page": page,
+                    "caption": caption[:240] if caption else None,
+                }
+            )
+
+    return {
+        "total_pages": count_pages(content_list),
+        "sections": sections,
+        "figures": figures,
+        "tables": tables,
+    }
+
+
+def _is_heading(block: dict, kind: str) -> bool:
+    if kind in HEADING_TYPES:
+        return True
+    raw_level = block.get("text_level")
+    return (
+        isinstance(raw_level, int)
+        and not isinstance(raw_level, bool)
+        and raw_level > 0
+    )
+
+
 def build_page(
     content_list: list[dict],
     page: int,
     *,
     max_chars: int = 12000,
     unreadable_image_ids: frozenset[int] = frozenset(),
+    start_block_id: int | None = None,
 ) -> dict:
     """Render one 1-based PDF page, plus the pictures it can actually serve.
 
@@ -38,11 +122,21 @@ def build_page(
     served (for example because the file is too large); they keep their caption
     and lose the read marker, so the reader never points at a dead image.
     """
-    blocks = [
+    page_blocks = [
         (block_id, block)
         for block_id, block in enumerate(content_list)
         if isinstance(block, dict) and block.get("page_idx") == page - 1
     ]
+    if start_block_id is not None:
+        blocks = [
+            (block_id, block)
+            for block_id, block in page_blocks
+            if block_id >= start_block_id
+        ]
+        if page_blocks and not blocks:
+            raise ValueError("start_block_id_out_of_range")
+    else:
+        blocks = page_blocks
     parts: list[str] = []
     images: list[dict] = []
     omitted: list[int] = []
@@ -62,7 +156,7 @@ def build_page(
             images.append({"block_id": block_id, "caption": _caption(block) or None})
         if not piece:
             continue
-        if used + len(piece) <= max_chars:
+        if not truncated and used + len(piece) <= max_chars:
             parts.append(piece)
             used += len(piece)
             continue
@@ -74,9 +168,16 @@ def build_page(
         else:
             omitted.append(block_id)
 
+    next_block_id = omitted[0] if omitted else None
     markdown = "\n\n".join(parts)
     if truncated:
-        markdown += TRUNCATED_NOTE
+        if next_block_id is not None:
+            markdown += (
+                "\n\n[本页其余内容超出单次读取上限，"
+                f"可传 start_block_id={next_block_id} 继续读取]"
+            )
+        else:
+            markdown += TRUNCATED_NOTE
     return {
         "page": page,
         "total_pages": count_pages(content_list),
@@ -85,6 +186,7 @@ def build_page(
         "truncated": truncated,
         "partial_block_id": partial,
         "omitted_block_ids": omitted,
+        "next_block_id": next_block_id,
     }
 
 
