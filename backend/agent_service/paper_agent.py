@@ -47,6 +47,8 @@ READING_GUIDANCE = """
   `read_paper_image(paper_id, block_id)`; when the current model cannot view
   images you receive the caption and page only, so say so instead of guessing
   what the picture shows.
+- Never write raw `paper_id` UUIDs or other internal IDs in your reply; refer
+  to papers by title.
 - Answer in the language the user writes in.
 """
 

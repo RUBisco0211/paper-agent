@@ -145,6 +145,7 @@ def test_paper_agent_prefers_search_and_forbids_citing_page_reads() -> None:
     assert "Read papers" in prompt
     assert "search_papers" in prompt
     assert "citation" in prompt
+    assert "paper_id" in prompt
     assert "language the user writes in" in prompt
 
 

@@ -152,6 +152,15 @@ class SessionBindingRepository:
     ) -> BoundCitationRecord | None:
         return self._session.get(BoundCitationRecord, (session_id, citation_id))
 
+    def list_citations(self, session_id: UUID) -> list[BoundCitationRecord]:
+        return list(
+            self._session.scalars(
+                select(BoundCitationRecord).where(
+                    BoundCitationRecord.session_id == session_id
+                )
+            ).all()
+        )
+
     def add_citation(
         self,
         *,

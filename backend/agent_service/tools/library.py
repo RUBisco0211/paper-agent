@@ -1,9 +1,49 @@
 """Read-only tools for the bound paper library."""
 
+import json
+
 from agentscope.tool import ToolBase
 
 from .base import PaperImageTool, PaperReadTool
 from .request import business_request
+
+#: Keep serialized search payloads below AgentScope's 16,000-char tool_result_limit
+#: so JSON is never mid-truncated and citation_ids remain parseable everywhere.
+SEARCH_RESULT_MAX_CHARS = 14_000
+
+
+def _prepare_search_result(
+    result: dict, *, max_chars: int = SEARCH_RESULT_MAX_CHARS
+) -> dict:
+    """Strip unused internal chunk_ids and keep JSON safely under the tool limit."""
+    evidence = result.get("evidence")
+    if not isinstance(evidence, list):
+        return result
+
+    cleaned: list[dict] = [
+        {key: value for key, value in item.items() if key != "chunk_ids"}
+        if isinstance(item, dict)
+        else item
+        for item in evidence
+    ]
+    payload = {**result, "evidence": cleaned}
+    if len(json.dumps(payload, ensure_ascii=False)) <= max_chars:
+        return payload
+
+    for snippet_cap in (1200, 600, 300):
+        for item in cleaned:
+            if not isinstance(item, dict):
+                continue
+            snippet = item.get("snippet")
+            if isinstance(snippet, str) and len(snippet) > snippet_cap:
+                item["snippet"] = snippet[:snippet_cap].rstrip() + "…"
+        if len(json.dumps(payload, ensure_ascii=False)) <= max_chars:
+            return payload
+
+    while len(cleaned) > 1 and len(json.dumps(payload, ensure_ascii=False)) > max_chars:
+        cleaned.pop()
+        payload["truncated"] = True
+    return payload
 
 
 def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
@@ -47,11 +87,12 @@ def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
         }
         if paper_ids:
             payload["paper_ids"] = paper_ids
-        return await business_request(
+        result = await business_request(
             "POST",
             "search",
             json=payload,
         )
+        return _prepare_search_result(result)
 
     async def get_paper_outline(paper_id: str) -> dict:
         """Inspect a paper's metadata, section headings, and figure/table list.

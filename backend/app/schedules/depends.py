@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import Depends
 
 from ..auth.repo import AuthRepository
+from ..library.repo import PaperRepository
 from ..platform.agent_schedules import HttpAgentScheduleGateway
 from ..platform.database import SessionDep
 from ..projects.repo import ProjectRepository
@@ -27,6 +28,7 @@ def get_schedule_binding_service(session: SessionDep) -> ScheduleBindingService:
         SessionBindingRepository(session),
         ProjectRepository(session),
         AuthRepository(session),
+        PaperRepository(session),
     )
 
 

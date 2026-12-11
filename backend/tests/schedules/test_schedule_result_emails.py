@@ -182,3 +182,54 @@ def test_schedule_result_exposes_submission_failure_when_mail_adapter_raises(
     monkeypatch.setattr(ScheduleBindingRepository, "enqueue_result", fail)
     with pytest.raises(RuntimeError, match="mail submission failed"):
         client.post("/v1/internal/schedule-results", json=body, headers=headers)
+
+
+def test_schedule_result_email_renders_registered_citations_and_strips_unknown_ids(
+    client, result_event, make_pdf, db_session, completed_imports
+):
+    from uuid import UUID
+
+    from app.library.repo import PaperRecord, UserPaperRecord
+    from app.sessions.repo import SessionBindingRepository
+    from tests.retrieval.test_search_api import _upload
+
+    body, sent, headers, owner = result_event
+    paper_id = _upload(client, "/v1", owner["access_token"], make_pdf(page_count=2))
+    shared_id = db_session.get(UserPaperRecord, UUID(paper_id)).paper_id
+    paper = db_session.get(PaperRecord, shared_id)
+    paper.bibliographic = {"title": "Weekly Digest Paper"}
+    db_session.commit()
+
+    session_uuid = UUID(body["session_id"])
+    bindings = SessionBindingRepository(db_session)
+    bindings.add_scheduled_if_absent(
+        session_id=session_uuid,
+        user_id=UUID(owner["user"]["id"]),
+        project_id=None,
+        schedule_id=body["schedule_id"],
+    )
+    bindings.add_citation(
+        session_id=session_uuid,
+        citation_id="cit_abcdef012345",
+        user_paper_id=UUID(paper_id),
+        chunk_ids=[],
+        title_path="4 Experiments",
+        snippet="Key metric improved by 12%.",
+        page_start=6,
+        page_end=6,
+    )
+    db_session.commit()
+
+    body["markdown"] = (
+        "Key result [cit_abcdef012345] and fake [cit_000000000000]."
+    )
+    response = client.post(
+        "/v1/internal/schedule-results", json=body, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    assert len(sent) == 1
+    assert "cit_abcdef012345" not in sent[0]["text_body"]
+    assert "cit_000000000000" not in sent[0]["text_body"]
+    assert "[1]" in sent[0]["text_body"]
+    assert "Weekly Digest Paper" in sent[0]["text_body"]
+    assert "第 6 页" in sent[0]["text_body"]

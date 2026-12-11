@@ -1,7 +1,13 @@
 from typing import Literal
 from uuid import UUID
 
+from app.literature_support.evidence.citations import (
+    CitationReference,
+    render_readable_citations,
+)
+
 from ..auth.repo import AuthRepository
+from ..library.repo import PaperRepository
 from ..platform.config import settings
 from ..platform.errors import ConflictError, ErrorCode, NotFoundError, ValidationError
 from ..projects.repo import ProjectRepository
@@ -18,11 +24,13 @@ class ScheduleBindingService:
         sessions: SessionBindingRepository,
         projects: ProjectRepository,
         users: AuthRepository,
+        papers: PaperRepository | None = None,
     ) -> None:
         self._schedules = schedules
         self._sessions = sessions
         self._projects = projects
         self._users = users
+        self._papers = papers
 
     def create(
         self,
@@ -95,9 +103,18 @@ class ScheduleBindingService:
             f"{settings.public_app_url.rstrip('/')}/scheduled/"
             f"{schedule_id}/runs/{session_id.hex}"
         )
+        rendered_markdown = (
+            self._render_email_citations(
+                session_id=session_id,
+                user_id=user_id,
+                markdown=markdown,
+            )
+            if status == "success"
+            else ""
+        )
         subject, html, text = schedule_result_email(
             name=name,
-            markdown=markdown if status == "success" else "",
+            markdown=rendered_markdown,
             status=status,
             run_url=run_url,
             error=(error or "任务运行失败，请检查模型配置后重新运行。")
@@ -113,6 +130,36 @@ class ScheduleBindingService:
         )
         self._schedules.commit()
         return True
+
+    def _render_email_citations(
+        self, *, session_id: UUID, user_id: UUID, markdown: str
+    ) -> str:
+        if not markdown or "cit_" not in markdown:
+            return markdown
+        records = self._sessions.list_citations(session_id)
+        titles: dict[UUID, str | None] = {}
+        if records and self._papers is not None:
+            entry_ids = list({rec.user_paper_id for rec in records})
+            user_papers = self._papers.user_papers_by_ids(
+                user_id=user_id, user_paper_ids=entry_ids
+            )
+            shared_ids = list(
+                {up.paper_id for up in user_papers if up.paper_id is not None}
+            )
+            papers_by_id = self._papers.papers_by_ids(shared_ids)
+            for up in user_papers:
+                paper = papers_by_id.get(up.paper_id) if up.paper_id else None
+                titles[up.id] = paper.title if paper is not None else None
+        citations = {
+            rec.citation_id: CitationReference(
+                title=titles.get(rec.user_paper_id),
+                page_start=rec.page_start,
+                page_end=rec.page_end,
+                title_path=rec.title_path,
+            )
+            for rec in records
+        }
+        return render_readable_citations(markdown, citations)
 
     def delete(self, *, schedule_id: str, user_id: UUID) -> None:
         record = self._schedules.get_for_update(schedule_id)

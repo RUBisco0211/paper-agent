@@ -71,3 +71,43 @@ def test_search_papers_tool_forwards_optional_paper_ids_when_provided(
     captured.clear()
     asyncio.run(search_tool.call(query="attention", paper_ids=[]))
     assert "paper_ids" not in captured["json"]
+
+
+def test_search_papers_strips_chunk_ids_and_caps_serialized_payload_when_evidence_is_large(
+    monkeypatch,
+) -> None:
+    import json
+
+    async def fake_request(method: str, path: str, **kwargs) -> dict:
+        return {
+            "scope": "library",
+            "status": "ok",
+            "channels": {"keyword": {"status": "ok", "result_count": 12}},
+            "evidence": [
+                {
+                    "paper_id": str(uuid4()),
+                    "paper_title": f"Paper {idx}",
+                    "paper_year": 2025,
+                    "chunk_ids": [str(uuid4()), str(uuid4())],
+                    "title_path": f"Section {idx}",
+                    "snippet": f"Evidence body {idx} " + ("x" * 2400),
+                    "page_start": idx + 1,
+                    "page_end": idx + 1,
+                    "score": 0.9 - idx * 0.01,
+                    "citation_id": f"cit_{idx:012x}",
+                }
+                for idx in range(12)
+            ],
+        }
+
+    monkeypatch.setattr("agent_service.tools.library.business_request", fake_request)
+    tools = asyncio.run(build_agent_tools(str(uuid4()), "agent", str(uuid4())))
+    search_tool = next(tool for tool in tools if tool.name == "search_papers")
+
+    chunk = asyncio.run(search_tool.call(query="attention", limit=12))
+    raw = chunk.content[0].text
+    assert len(raw) <= 14_000
+    parsed = json.loads(raw)
+    assert parsed["evidence"]
+    assert all("chunk_ids" not in item for item in parsed["evidence"])
+    assert all(item["citation_id"].startswith("cit_") for item in parsed["evidence"])
