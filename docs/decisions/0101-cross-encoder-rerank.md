@@ -1,4 +1,4 @@
-# 0100 交叉编码器重排（可选，复用检索 Key）
+# 0101 交叉编码器重排（可选，复用检索 Key）
 
 - DATE: 2026-11-25
 - TAGS: agent, retrieval, security

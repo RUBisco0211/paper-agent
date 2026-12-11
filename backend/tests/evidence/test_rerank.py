@@ -4,7 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.literature_support.evidence.rerank import apply_relevance
+from app.literature_support.evidence.ranking import merge_adjacent_evidence
+from app.literature_support.evidence.rerank import apply_relevance, combine_reranked
 from app.retrieval.domain import Evidence
 
 
@@ -38,3 +39,20 @@ def test_relevance_score_count_must_match_candidate_count() -> None:
 
 def test_empty_candidates_stay_empty() -> None:
     assert apply_relevance([], []) == []
+
+
+def test_unreranked_tail_stays_below_reranked_candidates_after_merging() -> None:
+    reranked = apply_relevance([_evidence("reranked-low", score=0.05)], [0.001])
+    tail = [
+        _evidence("tail-first", score=0.016),
+        _evidence("tail-second", score=0.015),
+    ]
+
+    combined = combine_reranked(reranked, tail)
+    merged = merge_adjacent_evidence(combined, max_chars=2500)
+
+    assert [item.snippet for item in merged] == [
+        "reranked-low",
+        "tail-first",
+        "tail-second",
+    ]

@@ -87,7 +87,7 @@
 | 0096 | ingest, data, arch | 领取粒度改为阶段，各阶段独立并发；阶段失败按次数指数退避后自动重试；重试计数与退避时间存 runs 并随状态同事务 | 当前 | [0096-stage-level-concurrency.md](decisions/0096-stage-level-concurrency.md) |
 | 0097 | agent, product, ingest | 按 MinerU 页码读一页正文、按块读图；读页不登记引用；附图由模型 formatter 能力决定 | 当前 | [0097-agent-page-and-figure-reading.md](decisions/0097-agent-page-and-figure-reading.md) |
 | 0099 | agent, api, security | 只保留 `POST /chat/` 一个入口，引用与 @ 提及在服务端校验后进入同一执行链路，删除 `/quoted-chat` | 当前 | [0099-single-chat-entry.md](decisions/0099-single-chat-entry.md) |
-| 0100 | agent, retrieval, security | 可选交叉编码器重排：RRF 后裁剪前调用 Cohere 兼容 `/rerank`，复用 embedding Key，默认关闭，失败回退融合序 | 当前 | [0100-cross-encoder-rerank.md](decisions/0100-cross-encoder-rerank.md) |
+| 0101 | agent, retrieval, security | 可选交叉编码器重排：RRF 后裁剪前调用 Cohere 兼容 `/rerank`，复用 embedding Key，默认关闭，失败回退融合序 | 当前 | [0101-cross-encoder-rerank.md](decisions/0101-cross-encoder-rerank.md) |
 | 0098 | agent, arch, data | AgentScope 升到 2.0.11：适配 origin/async workspace/workspace 列表签名，备份后迁移 AS 库与 agent 配置 | 当前 | [0098-agentscope-2-0-11-upgrade.md](decisions/0098-agentscope-2-0-11-upgrade.md) |
 
 状态取值：`当前` / `已被 NNNN 取代` / `已废弃`；合并来源见下表，原文仍可从 Git 历史读取。

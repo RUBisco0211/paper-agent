@@ -11,7 +11,11 @@ from app.literature_support.evidence.ranking import (
     apply_budgets,
     reciprocal_rank_fusion,
 )
-from app.literature_support.evidence.rerank import RerankUnavailable, apply_relevance
+from app.literature_support.evidence.rerank import (
+    RerankUnavailable,
+    apply_relevance,
+    combine_reranked,
+)
 
 from ..library.repo import PaperRepository
 from ..library.service import LibraryEntry, PaperLibraryService
@@ -563,7 +567,7 @@ class SearchService:
         Any failure keeps the fused order and records the rerank channel as
         unavailable, so a missing key or provider fault never breaks search.
         """
-        if self._rerank_factory is None:
+        if self._rerank_factory is None or not fused:
             return fused
         try:
             adapter = self._rerank_factory(user_id)
@@ -615,7 +619,7 @@ class SearchService:
             status=ChannelStatus.OK,
             result_count=len(reranked),
         )
-        return reranked + fused[self._rerank_top_n :]
+        return combine_reranked(reranked, fused[self._rerank_top_n :])
 
     # Scope -----------------------------------------------------------------
     def _authorized_scope(

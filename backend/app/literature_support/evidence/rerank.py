@@ -31,3 +31,20 @@ def apply_relevance(
         for item, score in zip(evidence, scores, strict=True)
     ]
     return sorted(scored, key=lambda item: (-item.score, str(item.chunk_ids[0])))
+
+
+def combine_reranked(
+    reranked: list[Evidence],
+    tail: list[Evidence],
+) -> list[Evidence]:
+    """Keep unreranked tail items strictly below reranked scores for later sorting."""
+    if not reranked or not tail:
+        return [*reranked, *tail]
+    floor = min(item.score for item in reranked)
+    return [
+        *reranked,
+        *(
+            replace(item, score=floor - (rank * 1e-6))
+            for rank, item in enumerate(tail, start=1)
+        ),
+    ]
