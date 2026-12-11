@@ -26,3 +26,14 @@ class EmbeddingAdapter(Protocol):
     def embed_query(self, text: str) -> list[float]:
         """把查询文本转成向量（含查询前缀与截断）。"""
         ...
+
+
+class RerankAdapter(Protocol):
+    """Optional cross-encoder relevance scorer over fused candidates."""
+
+    @property
+    def is_configured(self) -> bool: ...
+
+    def rerank(self, query: str, documents: Sequence[str]) -> list[float]:
+        """返回与 ``documents`` 一一对应的相关性分数。"""
+        ...

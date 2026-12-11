@@ -47,3 +47,9 @@
 | 文档 | 内容 |
 |---|---|
 | [AI 辅助开发工作流](development/ai-development-workflows.md) | AI 协作规范与进度管理 |
+
+## Agent 评测（`evaluation/`）
+
+| 文档 | 内容 |
+|---|---|
+| [Agent 评测方案](evaluation/agent-evaluation-plan.md) | 分层评测设计（L2 检索质量 / L3 引用回查 / L4 一致性 / L5 旅程）、Qasper 数据集选型与落地阶段 |

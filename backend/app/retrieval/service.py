@@ -11,13 +11,18 @@ from app.literature_support.evidence.ranking import (
     apply_budgets,
     reciprocal_rank_fusion,
 )
+from app.literature_support.evidence.rerank import (
+    RerankUnavailable,
+    apply_relevance,
+    combine_reranked,
+)
 
 from ..library.repo import PaperRepository
 from ..library.service import LibraryEntry, PaperLibraryService
 from ..platform.config import settings
 from ..platform.errors import ErrorCode, NotFoundError
 from ..projects.repo import ProjectRepository
-from ..retrieval.ports import EmbeddingAdapter
+from ..retrieval.ports import EmbeddingAdapter, RerankAdapter
 from ..sessions.service import SessionBindingService
 from .domain import (
     ChannelReport,
@@ -31,6 +36,9 @@ from .repo import ChunkRepository
 
 #: Builds one user's query adapter, or ``None`` when they saved no key.
 SearchEmbeddingFactory = Callable[[UUID], EmbeddingAdapter | None]
+
+#: Builds one user's reranker, or ``None`` when they saved no key.
+SearchRerankFactory = Callable[[UUID], RerankAdapter | None]
 
 #: Image media types a browser quote preview or an agent read may return.
 IMAGE_MEDIA_TYPES = frozenset(
@@ -352,6 +360,8 @@ class SearchService:
         max_evidence: int,
         max_evidence_per_paper: int,
         evidence_max_chars: int,
+        rerank_factory: SearchRerankFactory | None = None,
+        rerank_top_n: int = 20,
     ) -> None:
         self._chunks = chunks
         self._papers = papers
@@ -363,6 +373,8 @@ class SearchService:
         self._max_evidence = max_evidence
         self._max_evidence_per_paper = max_evidence_per_paper
         self._evidence_max_chars = evidence_max_chars
+        self._rerank_factory = rerank_factory
+        self._rerank_top_n = max(1, rerank_top_n)
 
     def source_locations(self, chunk_ids: list[UUID]) -> list[dict]:
         return self._chunks.source_locations(chunk_ids)
@@ -417,6 +429,7 @@ class SearchService:
             vector_matches,
             k=self._rrf_k,
         )
+        fused = self._rerank(user_id, query, fused, reports)
         evidence = apply_budgets(
             fused,
             max_evidence=min(limit, self._max_evidence),
@@ -540,6 +553,73 @@ class SearchService:
             result_count=len(matches),
         )
         return matches
+
+    # Rerank ----------------------------------------------------------------
+    def _rerank(
+        self,
+        user_id: UUID,
+        query: str,
+        fused: list[Evidence],
+        reports: dict[str, ChannelReport],
+    ) -> list[Evidence]:
+        """Reorder recall candidates with a cross-encoder when one is configured.
+
+        Any failure keeps the fused order and records the rerank channel as
+        unavailable, so a missing key or provider fault never breaks search.
+        """
+        if self._rerank_factory is None or not fused:
+            return fused
+        try:
+            adapter = self._rerank_factory(user_id)
+        except Exception as exc:  # a broken credential must not fail the search
+            logger.warning(
+                "service.retrieval.rerank_credential_failed",
+                error_type=type(exc).__name__,
+            )
+            adapter = None
+        if adapter is None or not adapter.is_configured:
+            reports["rerank"] = ChannelReport(
+                channel="rerank",
+                status=ChannelStatus.UNAVAILABLE,
+                result_count=0,
+                detail="rerank unavailable",
+            )
+            return fused
+
+        head = fused[: self._rerank_top_n]
+        try:
+            scores = adapter.rerank(query, [item.snippet for item in head])
+            reranked = apply_relevance(head, scores)
+        except RerankUnavailable as exc:
+            logger.warning(
+                "service.retrieval.rerank_failed", error_type=type(exc).__name__
+            )
+            reports["rerank"] = ChannelReport(
+                channel="rerank",
+                status=ChannelStatus.UNAVAILABLE,
+                result_count=0,
+                detail="rerank unavailable",
+            )
+            return fused
+        except ValueError as exc:
+            logger.error(
+                "service.retrieval.rerank_contract_failed",
+                error_type=type(exc).__name__,
+            )
+            reports["rerank"] = ChannelReport(
+                channel="rerank",
+                status=ChannelStatus.UNAVAILABLE,
+                result_count=0,
+                detail="rerank unavailable",
+            )
+            return fused
+
+        reports["rerank"] = ChannelReport(
+            channel="rerank",
+            status=ChannelStatus.OK,
+            result_count=len(reranked),
+        )
+        return combine_reranked(reranked, fused[self._rerank_top_n :])
 
     # Scope -----------------------------------------------------------------
     def _authorized_scope(

@@ -193,6 +193,16 @@ class Settings(BaseSettings):
     max_evidence_chunks: int = 12
     max_evidence_per_paper: int = 4
     evidence_max_chars: int = 2500
+    # Optional cross-encoder pass between RRF fusion and budgeting. Default off:
+    # it adds one provider call per search and must be shown to help first.
+    rerank_enabled: bool = False
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    # Empty falls back to embedding_api_url: both are one provider.
+    rerank_api_url: str | None = None
+    # Candidates sent to the reranker; the rest keep their fused order.
+    rerank_top_n: int = 20
+    # Interactive search path: fail over to fused order instead of waiting long.
+    rerank_timeout_seconds: float = Field(default=5.0, gt=0)
     # A whole PDF page read by the agent; pages are never split further.
     # Measured parsed pages run 4.2k chars at the median and 9.1k at the peak,
     # so the budget covers a dense page instead of dropping its tail.
