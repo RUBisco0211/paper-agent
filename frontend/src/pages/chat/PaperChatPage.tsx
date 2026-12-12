@@ -1,7 +1,9 @@
+import { useChatSidebarVisibility } from "@/components/providers/ChatSidebarProvider"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft } from "lucide-react"
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom"
+import type { ChatWorkspaceContext } from "./ChatPage"
 
 import { useApi } from "@/components/providers/ApiProvider"
 import { availableChatModels, listBindings, sameSessionId } from "@/lib/agentSessions"
@@ -20,10 +22,10 @@ import { AskUserQuestionnaire } from "@/components/chat/AskUserQuestionnaire"
 import { CitationProvider } from "@/components/chat/CitationProvider"
 import { CitationDetailDialog, type CitationBlock } from "@/components/chat/CitationDetailDialog"
 import { ContextUsageWidget } from "@/components/chat/ContextUsageWidget"
-import { DiscoveryImportContext } from "@/components/chat/toolRenderers/PaperDiscoveryRenderer"
+import { DiscoveryImportContext, RegisterImportContext } from "@/components/chat/toolRenderers/PaperDiscoveryRenderer"
 import { TextInput } from "@/components/chat/TextInput"
 import { Button } from "@/components/ui/Button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select"
+import { ChatModelMenu } from "@/components/chat/ChatModelMenu"
 import {
   MessageScroller, MessageScrollerContent,
   MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport,
@@ -95,7 +97,7 @@ function scheduleDraft(input: string): ReviewedSchedule | undefined {
   } catch { return undefined }
 }
 
-export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId }: { scheduledRun?: SessionRecord; scheduledScope?: string; scheduledProjectId?: string } = {}) {
+export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId, scheduledSidebarOpen = true }: { scheduledSidebarOpen?: boolean; scheduledRun?: SessionRecord; scheduledScope?: string; scheduledProjectId?: string } = {}) {
   const params = useParams()
   const agentId = scheduledRun?.agent_id ?? params.agentId ?? ""
   const sessionId = scheduledRun?.id ?? params.sessionId ?? ""
@@ -146,8 +148,14 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
     // Invalidate responses still in flight for the session being left.
     citationRequestToken.current += 1
   }, [sessionId])
-  const { msgs, loading, phase, error, reconnecting, historyInterrupted, send, interrupt, onUserConfirm, onExternalAnswer } =
+  const { open: leftOpen } = useChatSidebarVisibility()
+  const { msgs, loading, phase, error, reconnecting, historyInterrupted, continueReply, send, interrupt, onUserConfirm, onExternalAnswer } =
     useMessages(agentId || null, sessionId || null)
+  const registerReply = useOutletContext<ChatWorkspaceContext | null>()?.registerReply
+  const replying = !loading && phase !== "idle"
+  useEffect(() => {
+    if (replying && !scheduledRun) return registerReply?.(agentId, sessionId)
+  }, [replying, scheduledRun, registerReply, agentId, sessionId])
   // 哪个 [cit_…] 算已登记，由本会话检索到的证据决定；详情点击时才查。
   const knownCitations = useMemo(() => registeredCitations(msgs), [msgs])
   const messageAnnotations = useMemo(() => {
@@ -264,7 +272,6 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
     placeholderData: (previous) => previous,
     retry: false,
   })
-  const selectedModel = current ? `${current.credential_id}:${current.model}` : ""
   const availableEfforts = current ? reasoningEffortsForModel(catalog.data?.providers ?? [], current.type, current.model) : []
   const selectedEffort = typeof current?.parameters.reasoning_effort === "string" ? current.parameters.reasoning_effort : "default"
 
@@ -283,11 +290,17 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
     seenSuccessfulImports.current = ids
   }, [loading, msgs, setImportQueueOpen])
 
-  async function importSelected(tokens: string[]) {
+  const registerImport = useContext(RegisterImportContext)
+  const importSelected = useCallback(async (tokens: string[]) => {
+    if (phase !== "idle") throw new Error("请等待当前回答完成")
     await api.imports.approve(sessionId, tokens)
     const now = new Date().toISOString()
-    await send([{ id: crypto.randomUUID(), type: "text", text: "请调用 import_selected_papers 导入我刚刚确认的文献，并汇报每篇结果。", created_at: now, finished_at: now }])
-  }
+    const sent = await send([{ id: crypto.randomUUID(), type: "text", text: "请调用 import_selected_papers 导入我刚刚确认的文献，并汇报每篇结果。", created_at: now, finished_at: now }])
+    if (sent === false) throw new Error("未能发起入库，请重试")
+  }, [api, phase, send, sessionId])
+  useEffect(() => {
+    if (phase === "idle" && !loading) return registerImport?.(sessionId, importSelected)
+  }, [registerImport, sessionId, importSelected, phase, loading])
 
   async function openCitation(citationId: string) {
     const requestedSession = sessionId
@@ -394,7 +407,7 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
       onOpenPaper={openPaperEntry}
     >
       <main className="flex h-full min-h-0 flex-col">
-        {scheduledRun && <header data-slot="app-toolbar" aria-label="会话标题" className="flex h-(--app-toolbar-height) shrink-0 items-center justify-between gap-4 border-b bg-background px-5">
+        {scheduledRun && <header data-slot="app-toolbar" aria-label="会话标题" className={`flex h-(--app-toolbar-height) shrink-0 items-center justify-between gap-4 border-b bg-background pr-5 ${scheduledSidebarOpen ? "pl-5" : "pl-12"}`}>
           <div className="flex min-w-0 items-center gap-2">
             {scheduledRun && <Button asChild variant="ghost" size="icon-sm"><Link to="/scheduled" aria-label="返回月视图"><ArrowLeft className="size-4" /></Link></Button>}
             <div className="min-w-0"><h1 className="truncate text-sm font-medium">{scheduledRun?.config.name || view?.session.config.name || "新会话"}</h1>
@@ -403,7 +416,7 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
           </div>
         </header>}
         {/* 会话标题只属于中间这一栏：左栏与会话列表同一层，右栏有自己的顶栏。 */}
-        {!scheduledRun && <header data-slot="app-toolbar" aria-label="会话标题" className="flex h-(--app-toolbar-height) shrink-0 items-center border-b bg-background px-5">
+        {!scheduledRun && <header data-slot="app-toolbar" aria-label="会话标题" className={`flex h-(--app-toolbar-height) shrink-0 items-center border-b bg-background pr-5 ${leftOpen ? "pl-5" : "pl-12"}`}>
           <h1 className="min-w-0 truncate text-sm font-medium">{view?.session.config.name || "会话"}</h1>
         </header>}
         {modelError && <p role="alert" className="px-5 pt-2 text-sm text-destructive">{modelError}</p>}
@@ -411,7 +424,7 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
         {!scheduledRun && !binding && !bindings.isPending && <p role="status" className="px-5 pt-2 text-sm text-muted-foreground">会话尚未就绪，请刷新重试</p>}
         {error && <p role="alert" className="px-5 pt-2 text-sm text-destructive">回答失败，请重试</p>}
         {reconnecting && <p role="status" className="px-5 pt-2 text-sm text-muted-foreground">重连中…</p>}
-        {historyInterrupted && <p role="status" className="px-5 pt-2 text-sm text-muted-foreground">上次回答已中断，请重新提问</p>}
+        {historyInterrupted && <p role="status" className="px-5 pt-2 text-sm text-muted-foreground">上次回答已中断</p>}
         <div className="min-h-0 flex-1">
           <MessageScrollerProvider autoScroll defaultScrollPosition="end">
             <MessageScroller><MessageScrollerViewport className="no-scrollbar scrollbar-none! scrollbar-gutter-auto!"><MessageScrollerContent className="mx-auto max-w-(--chat-content-max-width) p-5">
@@ -440,15 +453,16 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
         <div className="mx-auto w-full max-w-(--chat-content-max-width) p-4">
           <TextInput
             className="w-full"
-            headerSlot={<div className="flex items-center gap-2 px-2 py-1">
-              <Select value={selectedModel} onValueChange={(value) => void changeModel(value)} disabled={changingModel || phase !== "idle"}>
-                <SelectTrigger className="max-w-56"><SelectValue placeholder="选择模型" /></SelectTrigger>
-                <SelectContent>{models.data?.map((item) => <SelectItem key={`${item.credential_id}:${item.model}`} value={`${item.credential_id}:${item.model}`}>{item.type.replace(/_credential$/, "")} · {item.model}</SelectItem>)}</SelectContent>
-              </Select>
-              {availableEfforts.length > 0 && <Select value={selectedEffort} onValueChange={(value) => void changeEffort(value)} disabled={changingModel || phase !== "idle"}>
-                <SelectTrigger className="h-8 w-32 border-0 bg-transparent text-xs" aria-label="思考强度"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="default">默认思考</SelectItem>{availableEfforts.map((effort) => <SelectItem key={effort} value={effort}>{effort}</SelectItem>)}</SelectContent>
-              </Select>}
+            headerSlot={<div className="flex flex-wrap items-center gap-2 px-2 py-1">
+              <ChatModelMenu
+                models={models.data}
+                current={current}
+                efforts={availableEfforts}
+                effort={selectedEffort}
+                disabled={changingModel || phase !== "idle"}
+                onModelChange={changeModel}
+                onEffortChange={changeEffort}
+              />
               <ContextUsageWidget usage={contextUsage.data ?? null} />
             </div>}
             quoteSlot={pendingQuotes.length ? <>
@@ -459,8 +473,11 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
             allowEmptyText={pendingQuotes.length > 0}
             mentionCandidates={mentionCandidates}
             onMentions={setMentions}
-            onSend={async (blocks) => {
-              const sent = await send(blocks, pendingQuotes, mentions)
+            enableResearch
+            onSend={async (blocks, presets) => {
+              const sent = presets
+                ? await send(blocks, pendingQuotes, mentions, presets)
+                : await send(blocks, pendingQuotes, mentions)
               if (sent) {
                 setPendingQuotes([])
                 // The optimistic message is appended below the fold; follow it.
@@ -472,6 +489,7 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
             allowedInputTypes={[]}
             fileProcessor={async () => null}
             phase={phase}
+            onContinue={historyInterrupted ? continueReply : undefined}
             onInterrupt={() => void interrupt()}
           />
         </div>

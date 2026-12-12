@@ -21,6 +21,7 @@ from redis.exceptions import RedisError
 #: Returns the number of seconds the caller should wait (0 means it may go).
 _ACQUIRE = """
 local key = KEYS[1]
+if KEYS[2] and redis.call("EXISTS", KEYS[2]) == 1 then return "1" end
 local now = tonumber(ARGV[1])
 local req_rate = tonumber(ARGV[2])
 local req_cap = tonumber(ARGV[3])
@@ -98,6 +99,35 @@ class TokenBucket:
         self._token_cap = max(1.0, tokens_per_minute or 0)
         self._clock = clock
         self._sleep = sleep
+
+    def try_request(self, *, burst: int = 1) -> bool:
+        """Non-blocking request-only admission for time-bounded searches."""
+        verdict = self._client.eval(
+            _ACQUIRE,
+            2,
+            self._key,
+            self._key + ":cooldown",
+            self._clock(),
+            self._request_rate,
+            burst,
+            0,
+            0,
+            0,
+        )
+        return float(verdict) == 0
+
+    def cool_down(self, seconds: int) -> None:
+        """Concurrent 429s may extend a cooldown but never shorten it."""
+        self._client.eval(
+            """
+            if redis.call('TTL', KEYS[1]) < tonumber(ARGV[1]) then
+                redis.call('SET', KEYS[1], '1', 'EX', ARGV[1])
+            end
+        """,
+            1,
+            self._key + ":cooldown",
+            seconds,
+        )
 
     def acquire(self, *, tokens: float = 0) -> None:
         """Block until one request costing ``tokens`` may proceed.

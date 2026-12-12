@@ -1,4 +1,6 @@
+import { SectionSidebarHeader } from "@/components/layout/SectionSidebar"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useChatSidebarVisibility } from "@/components/providers/ChatSidebarProvider"
 import { ChevronDown, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { NavLink, useLocation, useNavigate } from "react-router-dom"
@@ -21,7 +23,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -161,11 +162,12 @@ export function ChatSidebar() {
   }
 
   const all = sessions.data ?? []
+  const sidebar = useChatSidebarVisibility()
   const globalSessions = all.filter((item) => item.binding.project_id === null)
 
   return (
     <Sidebar collapsible="none" className="w-(--chat-sidebar-width) border-r">
-      <SidebarHeader className="h-(--app-toolbar-height) justify-center px-4 font-semibold tracking-tight">对话</SidebarHeader>
+      <SectionSidebarHeader name="会话" title="对话" onToggle={sidebar.toggle} />
       <SidebarContent>
         <SidebarGroup className="pt-0">
           <CreateProjectDialog trigger={<Button variant="ghost" className="w-full justify-start gap-2" aria-label="新建项目"><Plus className="size-4" />新建项目</Button>} onCreated={(id) => { void queryClient.invalidateQueries({ queryKey: ["sidebar-projects"] }); void queryClient.invalidateQueries({ queryKey: ["calendar-projects"] }); navigate(`/chat/project/${id}`) }} />

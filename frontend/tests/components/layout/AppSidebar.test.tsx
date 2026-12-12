@@ -41,13 +41,10 @@ function renderRail(path: string) {
   )
 }
 
-it("folds the conversation sidebar from the rail button instead of navigating", async () => {
+it("keeps the brand visible and the fold control out of the navigation rail when chatting", () => {
   renderRail("/chat/agent-1/session-1")
-
-  await userEvent.click(screen.getByRole("button", { name: "收起会话侧栏" }))
-
-  expect(screen.getByTestId("chat-sidebar").textContent).toBe("closed")
-  expect(screen.getByRole("button", { name: "展开会话侧栏" })).toBeTruthy()
+  expect(screen.getByLabelText("Paper Agent").textContent).toBe("P")
+  expect(screen.queryByRole("button", { name: "收起会话侧栏" })).toBeNull()
 })
 
 it("keeps the conversation entry as a link outside a conversation", () => {
@@ -55,4 +52,12 @@ it("keeps the conversation entry as a link outside a conversation", () => {
 
   expect(screen.getByRole("link", { name: "对话" })).toBeTruthy()
   expect(screen.queryByRole("button", { name: "收起会话侧栏" })).toBeNull()
+})
+
+it("keeps the chat link independent of the fold control when a session is open", async () => {
+  renderRail("/chat/agent-1/session-1")
+  const link = screen.getByRole("link", { name: "对话" })
+  await userEvent.click(link)
+  expect(screen.getByTestId("chat-sidebar").textContent).toBe("open")
+  expect(link.getAttribute("href")).toBe("/chat/agent-1/session-1")
 })

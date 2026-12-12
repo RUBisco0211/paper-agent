@@ -477,6 +477,8 @@ import type {
 import type { Msg } from '@agentscope-ai/agentscope/message';
 
 export interface ChatRequest {
+	continue_from?: string;
+	subagent_presets?: string[];
 	agent_id: string;
 	session_id: string;
 	input: Msg | Msg[] | UserConfirmResultEvent | ExternalExecutionResultEvent | null;
@@ -1168,4 +1170,14 @@ export interface HealthResponse {
 	status: 'ok' | 'not_ready';
 	version: string;
 	components: Record<string, ComponentStatus>;
+}
+
+type ChildState = 'running' | 'completed' | 'interrupted' | 'failed';
+export interface ChildSession {
+	id: string;
+	calls: string[];
+	task: string;
+	preset: string;
+	status: ChildState;
+	messages: Msg[];
 }

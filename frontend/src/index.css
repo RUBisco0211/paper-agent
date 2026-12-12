@@ -400,6 +400,9 @@ svg.lucide {
         --composer-padding-block: calc((var(--composer-min-height) - var(--composer-line-height)) / 2);
         --composer-max-height: calc(var(--composer-line-height) * var(--composer-max-lines) + var(--composer-padding-block) * 2);
     }
+    [data-slot="composer"][data-research] {
+        --composer-min-height: calc(var(--control-height-lg) + var(--control-gap-lg));
+    }
     [data-slot="composer-measure"],
     [data-slot="composer-editor"],
     [data-slot="composer-suggestion"] {

@@ -67,3 +67,65 @@ def test_chat_entry_delegates_a_plain_message_to_the_builtin_route(chat_entry_cl
     # delegated rather than validated by the reference path.
     assert response.status_code == 200
     assert response.json()["status"] == "started"
+
+
+def test_chat_entry_rejects_research_when_request_only_resumes_a_turn(
+    chat_entry_client,
+):
+    response = chat_entry_client.post(
+        "/chat/",
+        json={
+            "agent_id": str(uuid4()),
+            "session_id": str(uuid4()),
+            "input": None,
+            "subagent_presets": ["literature_research"],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_continuation_cannot_add_a_new_task_when_the_parent_is_stopped(
+    chat_entry_client,
+):
+    response = chat_entry_client.post(
+        "/chat/",
+        json={
+            "session_id": uuid4().hex,
+            "agent_id": uuid4().hex,
+            "input": None,
+            "continue_from": "tail",
+            "subagent_presets": ["literature_research"],
+        },
+    )
+    assert response.status_code == 422
+    assert "继续" in response.text
+
+
+def test_subagent_list_refuses_an_unowned_parent_when_the_session_is_unknown(
+    chat_entry_client,
+):
+    response = chat_entry_client.get(
+        f"/chat/{uuid4().hex}/subagents", params={"agent_id": uuid4().hex}
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "session_not_found"
+
+
+def test_chat_refuses_unknown_presets_when_a_client_requests_unregistered_tools(
+    chat_entry_client,
+):
+    response = chat_entry_client.post(
+        "/chat/",
+        json={
+            "agent_id": uuid4().hex,
+            "session_id": uuid4().hex,
+            "input": {
+                "id": uuid4().hex,
+                "name": "user",
+                "role": "user",
+                "content": [{"type": "text", "text": "test"}],
+            },
+            "subagent_presets": ["unknown"],
+        },
+    )
+    assert response.status_code == 422

@@ -19,6 +19,7 @@ def test_agent_tools_expose_project_capabilities_when_built() -> None:
         "web_fetch",
         "web_extract_excerpt",
         "discover_papers",
+        "call_subagent",
         "import_selected_papers",
         "ask_user",
         "create_scheduled_task",

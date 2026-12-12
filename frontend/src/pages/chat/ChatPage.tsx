@@ -1,4 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { ExpandSidebar, SectionSidebar } from "@/components/layout/SectionSidebar";
+import { OpenSubagentContext } from "@/components/chat/toolRenderers/SubagentRenderer";
+import { DiscoveryImportContext, RegisterImportContext, type ImportSelection } from "@/components/chat/toolRenderers/PaperDiscoveryRenderer";
+import { SubagentPanel } from "@/components/chat/SubagentPanel";
+import { chatApi } from "@/lib/api/agentscope/chat";
+import { Library, ListTree } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePanelRef } from "react-resizable-panels";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
@@ -23,6 +30,7 @@ import { ConversationPapersPanel } from "@/components/chat/ConversationPapersPan
 import { chatPath } from "@/components/chat/chatView";
 
 export interface ChatWorkspaceContext {
+  registerReply: (agentId: string, sessionId: string) => () => void;
   draftQuoteKey: string;
   draftProjectId: string;
   setDraftProjectId: (projectId: string) => void;
@@ -44,7 +52,18 @@ export function ChatPage() {
       ? draftScope.projectId
       : initialDraftProjectId;
   const draftQuoteKey = `draft:${location.key}:${draftProjectId || "global"}`;
+  const queryClient = useQueryClient();
+  const [replySession, setReplySession] = useState<string | null>(null);
+  const registerReply = useCallback((agentId: string, sessionId: string) => {
+    setReplySession(sessionId);
+    return () => {
+      setReplySession(null);
+      // A short delegation can start and finish between two polls.
+      void queryClient.invalidateQueries({ queryKey: ["subagents", agentId, sessionId] });
+    };
+  }, [queryClient]);
   const outlet = useOutlet({
+    registerReply,
     draftQuoteKey,
     draftProjectId,
     setDraftProjectId: (projectId: string) =>
@@ -52,7 +71,14 @@ export function ChatPage() {
   } satisfies ChatWorkspaceContext);
   const mainRef = useRef<HTMLDivElement>(null);
   const previousPath = useRef<string | null>(null);
-  const { open: leftOpen } = useChatSidebarVisibility();
+  const { open: leftOpen, toggle } = useChatSidebarVisibility();
+  const [childPanel, setChildPanel] = useState<{path: string; callId?: string; revision: number} | null>(null);
+  const [importAction, setImportAction] = useState<{session: string; handler: ImportSelection} | null>(null);
+  const registerImport = useCallback((session: string, handler: ImportSelection) => {
+    setImportAction({ session, handler });
+    return () => setImportAction(current => current?.handler === handler ? null : current);
+  }, []);
+  const showPapers = useCallback(() => setChildPanel(null), []);
   const [readingPaper, setReadingPaper] = useState(false);
   const papersPanelRef = usePanelRef();
   const listPanelWidth = useRef<number | null>(null);
@@ -82,17 +108,19 @@ export function ChatPage() {
       sessionId: string,
       reference: PaperQuote,
     ) => {
+      showPapers();
       return paperOpeners.current.get(sessionId)?.(reference) ?? false;
     },
   }).current;
   // Exposed through the bridge so tool renderers and the citation dialog can
   // reuse the same sidebar reader that quoted blocks already open.
   const registerEntryOpener = useCallback((opener: PaperOpen) => {
-    entryOpeners.current.add(opener);
+    const reveal: PaperOpen = (...args) => { showPapers(); return opener(...args); };
+    entryOpeners.current.add(reveal);
     return () => {
-      entryOpeners.current.delete(opener);
+      entryOpeners.current.delete(reveal);
     };
-  }, []);
+  }, [showPapers]);
   const bridge = useMemo(
     () => ({ ...quoteBridge, openEntry: registerEntryOpener }),
     [quoteBridge, registerEntryOpener],
@@ -120,6 +148,23 @@ export function ChatPage() {
   const activeSession = sessions.data?.find(
     (item) => chatPath(item) === location.pathname,
   );
+  const viewingTasks = Boolean(activeSession && childPanel?.path === location.pathname);
+  const openChild = useCallback((callId?: string) => {
+    setChildPanel(previous => ({
+      path: location.pathname, callId, revision: (previous?.revision ?? 0) + 1,
+    }));
+  }, [location.pathname]);
+  const children = useQuery({
+    queryKey: ["subagents", activeSession?.agentId, activeSession?.session.session.id],
+    enabled: viewingTasks,
+    queryFn: () => chatApi.subagents(activeSession!.agentId, activeSession!.session.session.id),
+    staleTime: 0,
+    refetchInterval: query => viewingTasks && (
+      replySession === activeSession?.session.session.id ||
+      query.state.data?.some(child => child.status === "running")
+    ) ? 2000 : false,
+    retry: false,
+  });
   const isNewChat = location.pathname === "/chat/new";
   const projectId = isNewChat
     ? draftProjectId || null
@@ -161,17 +206,21 @@ export function ChatPage() {
     }
     if (previousPath.current === location.pathname) return;
     previousPath.current = location.pathname;
+    showPapers();
     const node = mainRef.current;
     if (!node) return;
     node.classList.remove("route-page-enter");
     void node.offsetWidth;
     node.classList.add("route-page-enter");
     return () => node.classList.remove("route-page-enter");
-  }, [location.pathname]);
+  }, [location.pathname, showPapers]);
 
   const main = (
-    <div ref={mainRef} className="h-full min-w-0 overflow-hidden bg-background">
-      {outlet}
+    <div ref={mainRef} className="relative h-full min-w-0 overflow-hidden bg-background">
+      {!leftOpen && <ExpandSidebar name="会话" onToggle={toggle} />}
+      <OpenSubagentContext.Provider value={activeSession ? openChild : null}>
+        <RegisterImportContext.Provider value={registerImport}>{outlet}</RegisterImportContext.Provider>
+      </OpenSubagentContext.Provider>
     </div>
   );
 
@@ -179,13 +228,9 @@ export function ChatPage() {
     <ChatQuoteContext.Provider value={bridge}>
       <SidebarProvider className="min-h-0 flex-1">
         <div className="flex h-full min-h-0 min-w-0 flex-1">
-          <div
-            aria-hidden={!leftOpen}
-            inert={!leftOpen}
-            className={`h-full shrink-0 overflow-hidden transition-[width,opacity] duration-(--motion-duration-normal) ease-(--motion-ease-standard) motion-reduce:transition-none ${leftOpen ? "w-(--chat-sidebar-width) opacity-100" : "w-0 opacity-0"}`}
-          >
+          <SectionSidebar open={leftOpen} width="w-(--chat-sidebar-width)">
             <ChatSidebar />
-          </div>
+          </SectionSidebar>
           <ResizablePanelGroup
             orientation="horizontal"
             className="min-w-0 flex-1"
@@ -200,16 +245,31 @@ export function ChatPage() {
                   minSize="18rem"
                   maxSize="75%"
                 >
-                  <ConversationPapersPanel
-                    key={papersScope}
-                    projectId={projectId}
-                    sessionId={
-                      isNewChat
-                        ? draftQuoteKey
-                        : (activeSession?.session.session.id ?? null)
-                    }
-                    onReadingChange={setReadingPaper}
-                  />
+                  <div className="flex h-full min-h-0 flex-col bg-background">
+                    {activeSession && <div role="group" aria-label="右侧栏" className="flex h-(--app-toolbar-height) shrink-0 items-center gap-1 border-b px-2">
+                      <Button size="sm" variant={viewingTasks ? "ghost" : "secondary"} aria-pressed={!viewingTasks} onClick={showPapers}><Library />文献</Button>
+                      <Button size="sm" variant={viewingTasks ? "secondary" : "ghost"} aria-pressed={viewingTasks} onClick={() => openChild()}><ListTree />子任务</Button>
+                    </div>}
+                    <div hidden={viewingTasks} className="min-h-0 flex-1">
+                      <ConversationPapersPanel
+                        key={papersScope}
+                        projectId={projectId}
+                        sessionId={
+                          isNewChat
+                            ? draftQuoteKey
+                            : (activeSession?.session.session.id ?? null)
+                        }
+                        onReadingChange={setReadingPaper}
+                      />
+                    </div>
+                    {viewingTasks && <aside aria-label="子任务记录" className="min-h-0 flex-1 overflow-auto">
+                      {children.isPending ? <p className="p-4 text-muted-foreground">加载中…</p> :
+                        children.isError ? <Button className="m-3" variant="outline" onClick={() => void children.refetch()}>重新加载</Button> :
+                        <DiscoveryImportContext.Provider value={importAction && importAction.session === activeSession?.session.session.id ? importAction.handler : null}>
+                          <SubagentPanel key={childPanel?.revision} sessions={children.data} callId={childPanel?.callId} />
+                        </DiscoveryImportContext.Provider>}
+                    </aside>}
+                  </div>
                 </ResizablePanel>
               </>
             )}

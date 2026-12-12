@@ -46,13 +46,17 @@ class DiscoveryService:
 
     def search_manual(self, *, query: str, limit: int) -> dict:
         result = self._provider.search(query, limit)
-        return {"papers": result.papers, "failed_sources": result.failed_sources}
+        return {
+            "papers": result.papers,
+            "failed_sources": result.failed_sources,
+            "source_errors": result.source_errors,
+        }
 
     def search(
-        self, *, user_id: UUID, session_id: UUID, query: str, limit: int
+        self, *, user_id: UUID, session_id: UUID, query: str, limit: int, **options
     ) -> dict:
         self._bindings.require(session_id=session_id, user_id=user_id)
-        result = self._provider.search(query, limit)
+        result = self._provider.search(query, limit, **options)
         candidates = result.papers
         for candidate in candidates:
             identifier = candidate.get("doi")
@@ -72,7 +76,11 @@ class DiscoveryService:
                 if isinstance(candidate.get("title"), str)
                 else None,
             )
-        return {"papers": candidates, "failed_sources": result.failed_sources}
+        return {
+            "papers": candidates,
+            "failed_sources": result.failed_sources,
+            "source_errors": result.source_errors,
+        }
 
 
 class ImportApprovalService:

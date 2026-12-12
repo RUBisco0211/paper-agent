@@ -29,3 +29,15 @@ it("animates only the settings content when another section opens", async () => 
   expect(content?.classList.contains("route-page-enter")).toBe(true)
   expect(sidebar?.classList.contains("route-page-enter")).toBe(false)
 })
+
+it("keeps the current section mounted when the settings sidebar closes and reopens", async () => {
+  const user = userEvent.setup()
+  renderSettings()
+  await user.click(screen.getByRole("link", { name: "通用" }))
+  const content = await screen.findByText("通用内容")
+  await user.click(screen.getByRole("button", { name: "收起设置侧栏" }))
+  expect(screen.queryByRole("link", { name: "模型" })).toBeNull()
+  await user.click(screen.getByRole("button", { name: "展开设置侧栏" }))
+  expect(screen.getByRole("link", { name: "通用" }).getAttribute("aria-current")).toBe("page")
+  expect(screen.getByText("通用内容")).toBe(content)
+})

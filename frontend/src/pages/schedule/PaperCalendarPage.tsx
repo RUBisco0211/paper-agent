@@ -1,3 +1,4 @@
+import { ExpandSidebar, SectionSidebar, SectionSidebarHeader } from "@/components/layout/SectionSidebar"
 import { useQuery } from "@tanstack/react-query"
 import { CronExpressionParser } from "cron-parser"
 import { ChevronDown, MoreHorizontal, Plus } from "lucide-react"
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/Button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/Collapsible"
 import { PaperChatPage } from "@/pages/chat/PaperChatPage"
 import type { ScheduleEvent } from "@/types/schedule"
-import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/Sidebar"
+import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from "@/components/ui/Sidebar"
 import { CalendarTabPage } from "@/components/schedule/CalendarTabPage"
 import { ProjectScheduleDetail } from "@/components/schedule/ScheduleDetail"
 import { ProjectScheduleDialog } from "@/components/schedule/ScheduleDialog"
@@ -58,6 +59,7 @@ function TaskRows({ tasks, activeTaskId, onSelect }: { tasks: ProjectSchedule[];
 }
 
 export function PaperCalendarPage() {
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const { scheduleId, sessionId } = useParams()
   const { api } = useApi()
   const [currentDate, setCurrentDate] = useState(new Date())
@@ -126,38 +128,41 @@ export function PaperCalendarPage() {
 
   return <SidebarProvider className="min-h-0 flex-1">
     <div className="flex h-full w-full">
-      <Sidebar collapsible="none" className="border-r">
-        <SidebarHeader className="h-(--app-toolbar-height) justify-center px-4 font-semibold tracking-tight">定时任务</SidebarHeader>
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel className="flex items-center justify-between">全局
-              <button type="button" aria-label="新建全局定时任务" onClick={() => openCreate(null)}><Plus className="size-4" /></button>
-            </SidebarGroupLabel>
-            <SidebarGroupContent><SidebarMenu><TaskRows tasks={orderedTasks.filter((task) => task.projectId === null)} activeTaskId={activeTaskId} onSelect={setSelectedTaskId} /></SidebarMenu></SidebarGroupContent>
-          </SidebarGroup>
-          {projects.isPending && <p className="px-4 text-sm text-muted-foreground">加载中…</p>}
-          {projects.isError && <p role="alert" className="px-4 text-sm text-destructive">无法读取项目</p>}
-          {tasks.isError && <p role="alert" className="px-4 text-sm text-destructive">无法读取定时任务</p>}
-          {projects.isSuccess && projects.data.length === 0 && <p className="px-4 text-sm text-muted-foreground">暂无项目</p>}
-          {projects.data?.map((project) => <Collapsible key={project.id} defaultOpen><SidebarGroup>
-            <SidebarGroupLabel className="flex items-center justify-between">
-              <CollapsibleTrigger className="flex min-w-0 items-center gap-1 truncate"><ChevronDown className="size-3.5" />{project.name}</CollapsibleTrigger>
-              <button type="button" aria-label={`在${project.name}中新建定时任务`} onClick={() => openCreate(project.id)}><Plus className="size-4" /></button>
-            </SidebarGroupLabel>
-            <CollapsibleContent><SidebarGroupContent><SidebarMenu>
-              <TaskRows tasks={orderedTasks.filter((task) => task.projectId === project.id)} activeTaskId={activeTaskId} onSelect={setSelectedTaskId} />
-            </SidebarMenu>
-              {!tasks.data?.some((task) => task.projectId === project.id) && <p className="px-2 py-1 text-xs text-muted-foreground">暂无定时任务</p>}
-            </SidebarGroupContent></CollapsibleContent>
-          </SidebarGroup></Collapsible>)}
-        </SidebarContent>
-      </Sidebar>
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+      <SectionSidebar open={sidebarOpen}>
+        <Sidebar collapsible="none" className="border-r">
+          <SectionSidebarHeader name="定时任务" onToggle={() => setSidebarOpen(false)} />
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupLabel className="flex items-center justify-between">全局
+                <button type="button" aria-label="新建全局定时任务" onClick={() => openCreate(null)}><Plus className="size-4" /></button>
+              </SidebarGroupLabel>
+              <SidebarGroupContent><SidebarMenu><TaskRows tasks={orderedTasks.filter((task) => task.projectId === null)} activeTaskId={activeTaskId} onSelect={setSelectedTaskId} /></SidebarMenu></SidebarGroupContent>
+            </SidebarGroup>
+            {projects.isPending && <p className="px-4 text-sm text-muted-foreground">加载中…</p>}
+            {projects.isError && <p role="alert" className="px-4 text-sm text-destructive">无法读取项目</p>}
+            {tasks.isError && <p role="alert" className="px-4 text-sm text-destructive">无法读取定时任务</p>}
+            {projects.isSuccess && projects.data.length === 0 && <p className="px-4 text-sm text-muted-foreground">暂无项目</p>}
+            {projects.data?.map((project) => <Collapsible key={project.id} defaultOpen><SidebarGroup>
+              <SidebarGroupLabel className="flex items-center justify-between">
+                <CollapsibleTrigger className="flex min-w-0 items-center gap-1 truncate"><ChevronDown className="size-3.5" />{project.name}</CollapsibleTrigger>
+                <button type="button" aria-label={`在${project.name}中新建定时任务`} onClick={() => openCreate(project.id)}><Plus className="size-4" /></button>
+              </SidebarGroupLabel>
+              <CollapsibleContent><SidebarGroupContent><SidebarMenu>
+                <TaskRows tasks={orderedTasks.filter((task) => task.projectId === project.id)} activeTaskId={activeTaskId} onSelect={setSelectedTaskId} />
+              </SidebarMenu>
+                {!tasks.data?.some((task) => task.projectId === project.id) && <p className="px-2 py-1 text-xs text-muted-foreground">暂无定时任务</p>}
+              </SidebarGroupContent></CollapsibleContent>
+            </SidebarGroup></Collapsible>)}
+          </SidebarContent>
+        </Sidebar>
+      </SectionSidebar>
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        {!sidebarOpen && <ExpandSidebar name="定时任务" onToggle={() => setSidebarOpen(true)} />}
         {sessionId ? <>
-          <div className="min-h-0 flex-1">
+          <div className={`min-h-0 flex-1 ${!sidebarOpen && !routeRun ? "pl-12" : ""}`}>
             {tasks.isPending || (routeTask && routeRuns.isPending) ? <p className="p-5 text-sm text-muted-foreground">加载中…</p>
               : tasks.isError || routeRuns.isError ? <p role="alert" className="p-5 text-sm text-destructive">无法读取会话</p>
-              : routeRun && routeTask ? <PaperChatPage scheduledRun={routeRun} scheduledScope={routeTask.projectId ? routeProject?.name ?? "项目" : "全局"} scheduledProjectId={routeTask.projectId ?? undefined} />
+              : routeRun && routeTask ? <PaperChatPage scheduledSidebarOpen={sidebarOpen} scheduledRun={routeRun} scheduledScope={routeTask.projectId ? routeProject?.name ?? "项目" : "全局"} scheduledProjectId={routeTask.projectId ?? undefined} />
               : <p role="alert" className="p-5 text-sm text-muted-foreground">会话不存在</p>}
           </div>
         </> : <>

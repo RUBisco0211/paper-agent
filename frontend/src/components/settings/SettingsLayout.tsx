@@ -1,5 +1,6 @@
+import { ExpandSidebar, SectionSidebar, SectionSidebarHeader } from "@/components/layout/SectionSidebar"
 import { CalendarClock, Cpu, Globe, SlidersHorizontal, Waypoints } from "lucide-react"
-import { useLayoutEffect, useRef } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { NavLink, Outlet, useLocation } from "react-router-dom"
 
 import {
@@ -7,7 +8,6 @@ import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -43,6 +43,7 @@ const SECTIONS = [
 ];
 
 export function SettingsLayout() {
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const location = useLocation()
   const title = SECTIONS.find((section) => section.to === location.pathname)?.title ?? "设置"
   const content = useRef<HTMLDivElement>(null);
@@ -58,33 +59,34 @@ export function SettingsLayout() {
   return (
     <SidebarProvider className="min-h-0 flex-1">
       <div className="flex h-full w-full">
-        <Sidebar collapsible="none" className="border-r">
-          <SidebarHeader className="h-(--app-toolbar-height) justify-center px-4 font-semibold">
-            设置
-          </SidebarHeader>
-          <SidebarContent>
-            <SidebarGroup>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {SECTIONS.map((section) => (
-                    <SidebarMenuItem key={section.to}>
-                      <SidebarMenuButton asChild isActive={location.pathname === section.to}>
-                        <NavLink to={section.to}>
-                          <section.icon />
-                          {section.label}
-                        </NavLink>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </SidebarContent>
-        </Sidebar>
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <SectionSidebar open={sidebarOpen}>
+          <Sidebar collapsible="none" className="border-r">
+            <SectionSidebarHeader name="设置" onToggle={() => setSidebarOpen(false)} />
+            <SidebarContent>
+              <SidebarGroup>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {SECTIONS.map((section) => (
+                      <SidebarMenuItem key={section.to}>
+                        <SidebarMenuButton asChild isActive={location.pathname === section.to}>
+                          <NavLink to={section.to}>
+                            <section.icon />
+                            {section.label}
+                          </NavLink>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            </SidebarContent>
+          </Sidebar>
+        </SectionSidebar>
+        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+          {!sidebarOpen && <ExpandSidebar name="设置" onToggle={() => setSidebarOpen(true)} />}
           <header
             data-slot="app-toolbar"
-            className="flex h-(--app-toolbar-height) shrink-0 items-center border-b px-6"
+            className={`flex h-(--app-toolbar-height) shrink-0 items-center border-b pr-6 ${sidebarOpen ? "pl-6" : "pl-12"}`}
           >
             <h1 className="font-medium">{title}</h1>
           </header>

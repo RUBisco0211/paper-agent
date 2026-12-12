@@ -38,14 +38,14 @@ it("shows only a copy action for a user message", () => {
   expect(screen.queryByRole("button", { name: "导出 Markdown" })).toBeNull()
 })
 
-it("shows the reply finish time after assistant actions", () => {
+it("shows the local completion date and time when an assistant reply finishes", () => {
   render(<MessageBubble message={{ id: "reply-3", role: "assistant", content: [{ type: "text", text: "Done" }], created_at: new Date(2026, 9, 6, 8, 0).toISOString(), finished_at: new Date(2026, 9, 6, 8, 3).toISOString() } as unknown as Msg} onUserConfirm={() => {}} />)
-  expect(screen.getByText("08:03")).toBeTruthy()
+  expect(screen.getByText("2026/10/06 08:03")).toBeTruthy()
 })
 
-it("shows the send time after user actions", () => {
+it("shows the local send date and time when a user message has a later completion time", () => {
   render(<MessageBubble message={{ id: "user-2", role: "user", content: [{ type: "text", text: "Hello" }], created_at: new Date(2026, 9, 6, 8, 0).toISOString(), finished_at: new Date(2026, 9, 6, 8, 2).toISOString() } as unknown as Msg} onUserConfirm={() => {}} />)
-  expect(screen.getByText("08:00")).toBeTruthy()
+  expect(screen.getByText("2026/10/06 08:00")).toBeTruthy()
 })
 
 it("shows only the selected historical inline comment", async () => {
@@ -87,4 +87,47 @@ it.each([
   expect(onQuote).not.toHaveBeenCalled()
   fireEvent.keyDown(input, { key: 'Enter', ...modifier })
   expect(onQuote).toHaveBeenCalledWith({ kind: 'message', source_message_id: 'reply-menu', block_index: 0, start: 6, end: 11, selected_text: 'world', comment: '为什么？' })
+})
+
+it("shows the recommended papers without opening nested tool logs when a review completes", () => {
+  const message = { id: "reply-review", role: "assistant", content: [
+    { type: "tool_call", id: "t1", name: "deep_research_papers", input: "{}", state: "finished" },
+    { type: "tool_result", id: "t1", name: "deep_research_papers", state: "success", output: "{}", metadata: {
+      discovery: { total: 20, papers: [{ source_id: "https://openalex.org/W2", title: "A verified paper", group: "方法" }] },
+    } },
+  ], created_at: "2026-10-06T00:00:00Z", finished_at: "2026-10-06T00:00:04Z" } as unknown as Msg
+  render(<MessageBubble message={message} onUserConfirm={() => {}} />)
+  expect(screen.getByText("A verified paper")).toBeTruthy()
+})
+
+it("does not mark a review as successful when history only contains a background receipt", () => {
+  const message = { id: "reply-receipt", role: "assistant", content: [
+    { type: "tool_call", id: "t1", name: "deep_research_papers", input: "{}", state: "finished" },
+    { type: "tool_result", id: "t1", name: "deep_research_papers", state: "success", output: [
+      { type: "text", text: "<system-reminder>Tool 'deep_research_papers' is running in background (id=task) for over 10.0s.</system-reminder>" },
+    ] },
+  ], created_at: "2026-10-06T00:00:00Z", finished_at: "2026-10-06T00:00:14Z" } as unknown as Msg
+  const { container } = render(<MessageBubble message={message} onUserConfirm={() => {}} />)
+  expect(container.querySelector(".text-success")).toBeNull()
+  expect(screen.getByText("未收到文献列表，请重新检索")).toBeTruthy()
+})
+
+it("shows the child session link while a generic delegation is running", () => {
+  const message = {id:"reply-child",role:"assistant",content:[
+    {type:"tool_call",id:"child",name:"call_subagent",state:"finished",input:"{}"},
+  ],created_at:"2026-12-12T00:00:00Z"} as unknown as Msg
+  render(<MessageBubble message={message} onUserConfirm={()=>{}} />)
+  expect(screen.getByText("调用子 Agent")).toBeTruthy()
+  expect(screen.queryByText(/检索文献/)).toBeNull()
+})
+
+it("shows the delegated answer without a discovery card when a non-literature preset finishes", () => {
+  const message = {id:"edit",role:"assistant",content:[
+    {type:"tool_call",id:"child",name:"call_subagent",state:"finished",input:JSON.stringify({preset:"editor",task:"校对段落"})},
+    {type:"tool_result",id:"child",name:"call_subagent",state:"success",output:"修订完成"},
+  ],created_at:"2026-12-12T00:00:00Z",finished_at:"2026-12-12T00:00:05Z"} as unknown as Msg
+  render(<MessageBubble message={message} onUserConfirm={()=>{}} />)
+  expect(screen.getByText("调用子 Agent")).toBeTruthy()
+  expect(screen.getByText("修订完成")).toBeTruthy()
+  expect(screen.queryByText(/文献/)).toBeNull()
 })

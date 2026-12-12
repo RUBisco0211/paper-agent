@@ -9,17 +9,15 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from app.platform.errors import AppError, ErrorCode
+from app.platform.scholar_fields import (
+    ARXIV_DOI,
+    ARXIV_LEGACY,
+    ARXIV_MODERN,
+    DOI_PATTERN,
+    TRAILING_PUNCTUATION,
+)
 
 DOI_PREFIX = "10."
-ARXIV_MODERN = re.compile(r"^(?P<id>\d{4}\.\d{4,5})(?P<version>v\d+)?$")
-ARXIV_LEGACY = re.compile(
-    r"^(?P<id>[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?P<version>v\d+)?$",
-)
-DOI_PATTERN = re.compile(r"^10\.\d{4,9}/\S+$")
-ARXIV_DOI = re.compile(
-    r"^10\.48550/arxiv\.(?P<id>\d{4}\.\d{4,5})(?:v\d+)?$", re.IGNORECASE
-)
-_TRAILING_PUNCTUATION = ".,;)\"'"
 
 
 class IdentifierType(StrEnum):
@@ -113,7 +111,7 @@ def find_identifiers(text: str, *, limit: int = 4) -> list[Identifier]:
 
 
 def _doi(value: str) -> Identifier:
-    normalized = value.strip().rstrip(_TRAILING_PUNCTUATION)
+    normalized = value.strip().rstrip(TRAILING_PUNCTUATION)
     if not DOI_PATTERN.match(normalized):
         raise _invalid()
     if match := ARXIV_DOI.fullmatch(normalized):
@@ -122,7 +120,7 @@ def _doi(value: str) -> Identifier:
 
 
 def _arxiv(value: str) -> Identifier:
-    normalized = value.strip().rstrip(_TRAILING_PUNCTUATION)
+    normalized = value.strip().rstrip(TRAILING_PUNCTUATION)
     for suffix in (".pdf",):
         if normalized.lower().endswith(suffix):
             normalized = normalized[: -len(suffix)]

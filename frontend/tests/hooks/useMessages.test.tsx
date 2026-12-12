@@ -6,6 +6,7 @@ import type { ToolCallBlock } from "@agentscope-ai/agentscope/message"
 
 const api = vi.hoisted(() => ({
   messages: vi.fn(),
+  interrupt: vi.fn(),
   streamEvents: vi.fn(),
   trigger: vi.fn(),
   triggerQuoted: vi.fn(),
@@ -140,4 +141,135 @@ it("sends named papers as placeholders that the service resolves in scope", asyn
   expect(request.text).toBe("对比 @{{1}} 和正文")
   expect(request.mentions).toEqual([{ index: 1, user_paper_id: "paper-1" }])
   unmount()
+})
+
+it("shows stop immediately when a send is accepted before streaming starts", async () => {
+  api.messages.mockResolvedValue({messages: [],is_running:false})
+  api.streamEvents.mockImplementation(async function* () { await new Promise(() => {}) })
+  api.trigger.mockResolvedValue({status:"started"})
+  const {result,unmount}=renderHook(()=>useMessages("a","s"))
+  await waitFor(()=>expect(result.current.loading).toBe(false))
+  await act(async()=>{ await result.current.send([]) })
+  expect(result.current.phase).toBe("streaming")
+  unmount()
+})
+
+it("continues from the interrupted tail without granting another search when resuming", async () => {
+  api.messages.mockResolvedValue({messages:[{id:"tail",role:"assistant",content:[],finished_at:"2026-12-12",finished_reason:"interrupted"}],is_running:false})
+  api.streamEvents.mockImplementation(async function* () { await new Promise(() => {}) })
+  api.trigger.mockResolvedValue({status:"started"})
+  const {result,unmount}=renderHook(()=>useMessages("a","s"))
+  await waitFor(()=>expect(result.current.loading).toBe(false))
+  expect(result.current.historyInterrupted).toBe(true)
+  await act(async()=>{ await result.current.continueReply() })
+  expect(api.trigger).toHaveBeenCalledWith({agent_id:"a",session_id:"s",continue_from:"tail",input:null})
+  expect(result.current.phase).toBe("streaming")
+  unmount()
+})
+
+it("offers continuation from saved history when the stop event never arrives", async () => {
+  const reply = { id: "reply", role: "assistant", content: [] }
+  api.messages.mockResolvedValueOnce({ messages: [reply], is_running: true })
+    .mockResolvedValueOnce({
+      messages: [{ ...reply, finished_at: "2026-12-12", finished_reason: "interrupted" }],
+      is_running: false,
+    })
+  api.interrupt.mockResolvedValue({ status: "accepted" })
+  api.streamEvents.mockImplementation(async function* () { await new Promise(() => {}) })
+  const { result, unmount } = renderHook(() => useMessages("agent", "session"))
+  await waitFor(() => expect(result.current.phase).toBe("streaming"))
+  vi.useFakeTimers()
+  try {
+    await act(async () => { await result.current.interrupt() })
+    expect(result.current.phase).toBe("interrupting")
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(result.current.phase).toBe("idle")
+    expect(result.current.historyInterrupted).toBe(true)
+  } finally {
+    unmount()
+    vi.useRealTimers()
+  }
+})
+
+it("sends authorized preset keys when a message delegates a task", async () => {
+  api.messages.mockResolvedValue({ messages: [], is_running: false })
+  api.streamEvents.mockImplementation(async function* () { await new Promise(() => {}) })
+  api.trigger.mockResolvedValue({status:"started"})
+  const { result, unmount } = renderHook(() => useMessages("agent", "session"))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  await act(async () => { await result.current.send([], [], [], ["editor"]) })
+  expect(api.trigger.mock.calls[0][0].subagent_presets).toEqual(["editor"])
+  expect(api.trigger.mock.calls[0][0]).not.toHaveProperty("deep_research")
+  unmount()
+})
+
+it("ignores a stop request when the session is idle", async () => {
+  api.messages.mockResolvedValue({ messages: [], is_running: false })
+  api.streamEvents.mockImplementation(async function* () { await new Promise(() => {}) })
+  const { result, unmount } = renderHook(() => useMessages("agent", "session"))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  vi.useFakeTimers()
+  try {
+    await act(async () => { await result.current.interrupt() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(api.messages).toHaveBeenCalledTimes(1)
+    expect(api.interrupt).not.toHaveBeenCalled()
+  } finally {
+    unmount()
+    vi.useRealTimers()
+  }
+})
+
+it.each(["send", "continue"])("keeps a new %s active when reconnect has already confirmed a stop", async (action) => {
+  const reply = { id: "tail", role: "assistant", content: [] }
+  api.messages.mockResolvedValueOnce({ messages: [reply], is_running: true })
+    .mockResolvedValue({ messages: [{ ...reply, finished_at: "2026-12-12", finished_reason: "interrupted" }], is_running: false })
+  api.streamEvents.mockImplementationOnce(async function* () { throw new Error("closed") })
+    .mockImplementation(async function* () { await new Promise(() => {}) })
+  api.interrupt.mockResolvedValue({ status: "accepted" })
+  api.trigger.mockResolvedValue({ status: "started" })
+  vi.useFakeTimers()
+  const { result, unmount } = renderHook(() => useMessages("agent", "session"))
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => { await result.current.interrupt() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(result.current.historyInterrupted).toBe(true)
+    await act(async () => {
+      if (action === "send") await result.current.send([])
+      else await result.current.continueReply()
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(result.current.phase).toBe("streaming")
+  } finally {
+    unmount()
+    vi.useRealTimers()
+  }
+})
+
+it.each([
+  { state: "finished", running: true, expected: "2026-12-11" },
+  { state: "asking", running: false, expected: "2026-12-12" },
+  { state: "submitted", running: false, expected: "2026-12-12" },
+])("routes events to the correct reply when reconnecting with a $state tool call", async ({state, running, expected}) => {
+  const tail = {
+    id: "reply", role: "assistant", finished_at: "2026-12-11",
+    content: [{ type: "tool_call", id: "call", state }],
+  }
+  api.messages.mockResolvedValueOnce({ messages: [], is_running: false })
+    .mockResolvedValue({ messages: [tail], is_running: running })
+  api.streamEvents.mockImplementationOnce(async function* () { throw new Error("closed") })
+    .mockImplementation(async function* () {
+      yield { type: "REPLY_END", reply_id: "reply", created_at: "2026-12-12", finished_reason: "completed" }
+      await new Promise(() => {})
+    })
+  vi.useFakeTimers()
+  const { result, unmount } = renderHook(() => useMessages("agent", "session"))
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100) })
+    expect(result.current.msgs[0].finished_at).toBe(expected)
+  } finally {
+    unmount()
+    vi.useRealTimers()
+  }
 })

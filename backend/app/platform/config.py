@@ -168,6 +168,12 @@ class Settings(BaseSettings):
     embedding_retry_backoff_seconds: float = Field(default=1.0, ge=0)
     crossref_api_url: str = "https://api.crossref.org"
     openalex_api_key: SecretStr = SecretStr("")
+    semantic_scholar_api_key: SecretStr = SecretStr("")
+    discovery_openalex_rpm: int = Field(default=180, ge=1)
+    discovery_semantic_scholar_rpm: int = Field(default=60, ge=1)
+    discovery_crossref_rpm: int = Field(default=120, ge=1)
+    discovery_timeout_seconds: float = Field(default=4.0, gt=0)
+    discovery_deadline_seconds: float = Field(default=7.0, gt=0)
     arxiv_api_url: str = "https://export.arxiv.org/api/query"
     arxiv_pdf_url: str = "https://arxiv.org/pdf"
     zotero_recognizer_url: str | None = None

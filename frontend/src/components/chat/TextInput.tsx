@@ -1,8 +1,11 @@
 import type { ContentBlock, TextBlock } from '@agentscope-ai/agentscope/message';
 import {
+	BookOpenCheck,
+	BookOpenText,
 	Paperclip,
 	Loader2,
 	Square,
+	Play,
 	type LucideIcon,
 	XIcon,
 	FileText,
@@ -50,7 +53,8 @@ interface ProcessedFile {
 }
 
 interface TextInputProps {
-	onSend: (blocks: ContentBlock[]) => void | Promise<boolean>;
+	enableResearch?: boolean;
+	onSend: (blocks: ContentBlock[], presets?: string[]) => void | Promise<boolean>;
 	sendDisabled?: boolean;
 	placeholder?: string;
 	autoComplete?: (input: string) => string | null;
@@ -86,6 +90,7 @@ interface TextInputProps {
 	 */
 	phase?: ReplyPhase;
 	onInterrupt?: () => void;
+	onContinue?: () => void;
 	/**
 	 * Content rendered directly above the input pill, inside the outer
 	 * wrapper that {@link className} styles (e.g. the working directory
@@ -122,6 +127,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 	(
 		{
 			onSend,
+			enableResearch = false,
 			sendDisabled = false,
 			placeholder,
 			autoComplete,
@@ -131,6 +137,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			fileProcessor,
 			phase = 'idle',
 			onInterrupt,
+			onContinue,
 			headerSlot,
 			quoteSlot,
 			allowEmptyText = false,
@@ -142,6 +149,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		const { t } = useTranslation();
 		const defaultPlaceholder = placeholder || t('chat.inputPlaceholder');
 		const [value, setValue] = useState('');
+		const [deepResearch, setDeepResearch] = useState(false);
 		const [files, setFiles] = useState<ProcessedFile[]>([]);
 		const [isFocused, setIsFocused] = useState(false);
 		const inputRef = useRef<MentionInputRef>(null);
@@ -174,7 +182,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			if (!ghost) return;
 			const lineHeight = Number.parseFloat(getComputedStyle(ghost).lineHeight);
 			setIsStacked(ghost.scrollHeight > lineHeight);
-		}, [value]);
+		}, [value, enableResearch]);
 
 		// Calculate autocomplete suggestion using useMemo
 		const suggestion = useMemo(() => {
@@ -194,11 +202,14 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			onMentions?.(next.mentions);
 		};
 
+		const canContinue = onContinue && !value.trim() && !allowEmptyText && files.length === 0 && !deepResearch;
 		const handleSend = async () => {
+			if (phase !== 'idle' || disabled || sendDisabled) return;
+			if (canContinue) return onContinue();
 			// Read the document rather than the mirrored string: a chip picked in
 			// the same tick as the send must not be left out of the message.
 			const text = (inputRef.current?.read().text || value).trim();
-			if ((!text && !allowEmptyText) || disabled || sendDisabled || hasProcessing) return;
+			if ((!text && !allowEmptyText) || hasProcessing) return;
 
 			const blocks: ContentBlock[] = [];
 
@@ -221,8 +232,9 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				}
 			});
 
-			const accepted = await onSend(blocks);
+			const accepted = deepResearch ? await onSend(blocks, ['literature_research']) : await onSend(blocks);
 			if (accepted === false) return;
+			setDeepResearch(false);
 			inputRef.current?.clear();
 			setValue('');
 			setFiles([]);
@@ -241,7 +253,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			if (phase === 'streaming') {
 				return {
 					icon: Square,
-					tooltip: t('textInput.stop'),
+					tooltip: '停止生成',
 					disabled: false,
 					onClick: onInterrupt,
 				};
@@ -249,10 +261,13 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			if (phase === 'interrupting') {
 				return {
 					icon: Square,
-					tooltip: t('textInput.stopping'),
+					tooltip: '停止中',
 					disabled: true,
 					onClick: onInterrupt,
 				};
+			}
+			if (canContinue) {
+				return { icon: Play, tooltip: '继续', disabled: disabled || sendDisabled, onClick: onContinue };
 			}
 			return {
 				icon: ArrowUp,
@@ -306,7 +321,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		};
 
 		return (
-			<div data-slot="composer" className={cn('flex flex-col', className)}>
+			<div data-slot="composer" data-research={enableResearch || undefined} className={cn('flex flex-col', className)}>
 				{headerSlot}
 				<div
 					id="tour-chat-input"
@@ -374,7 +389,7 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 					<div className="relative flex flex-wrap items-end justify-end">
 						{/* Ghost row, always laid out side-by-side, so the width it hands
 						    the text is the narrow one whichever layout is on screen. */}
-						<div
+						{!enableResearch && <div
 							aria-hidden
 							className="pointer-events-none invisible absolute inset-x-0 top-0 flex h-0 items-start overflow-hidden"
 						>
@@ -395,12 +410,12 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								<div className="size-(--control-height-lg)" />
 								<div className="size-(--control-height-lg)" />
 							</div>
-						</div>
+						</div>}
 
 						{/* ``min-w-0`` lets the editor shrink instead of pushing the
 						    buttons out of the row once the text gets long. */}
 						<div
-							className={cn('relative min-w-0', isStacked ? 'basis-full' : 'flex-1')}
+							className={cn('relative min-w-0', enableResearch || isStacked ? 'basis-full' : 'flex-1')}
 						>
 							<MentionInput
 								ref={inputRef}
@@ -438,8 +453,23 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 						    reads as centred while the row bottom-aligns them. */}
 						<div
 							data-slot="composer-actions"
-							className="flex shrink-0 items-center gap-(--control-gap-lg)"
+							className={cn('flex shrink-0 items-center gap-(--control-gap-lg)', enableResearch && 'w-full')}
 						>
+							{enableResearch && (
+								<Button
+									type="button"
+									size="sm"
+									className="mr-auto"
+									variant={deepResearch ? 'default' : 'outline'}
+									aria-pressed={deepResearch}
+									tooltip="自动调整关键词，多轮检索并筛选文献"
+									onClick={() => setDeepResearch((active) => !active)}
+									disabled={disabled || phase !== 'idle'}
+								>
+									{deepResearch ? <BookOpenCheck /> : <BookOpenText />}
+									深度文献检索
+								</Button>
+							)}
 							{/* Attachment button */}
 							<Tooltip>
 								<TooltipTrigger asChild>
@@ -466,12 +496,13 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								<TooltipTrigger asChild>
 									<Button
 										type="button"
+										aria-label={sendButton.tooltip}
 										onClick={sendButton.onClick}
 										disabled={sendButton.disabled}
 										size="icon-lg"
 										className="shrink-0 rounded-md"
 									>
-										<sendButton.icon className="h-4 w-4" />
+										<sendButton.icon className={phase === "idle" ? undefined : "fill-current"} />
 									</Button>
 								</TooltipTrigger>
 								<TooltipContent>{sendButton.tooltip}</TooltipContent>

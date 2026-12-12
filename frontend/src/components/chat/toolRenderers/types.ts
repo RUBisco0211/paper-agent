@@ -22,6 +22,8 @@ export interface ToolCallWithResult {
  * implementations when a tool doesn't override one.
  */
 export interface ToolRenderer {
+	/** Display directly in the conversation, outside grouped tool calls. */
+	standalone?: boolean;
 	getDisplayName?: (call: ToolCallBlock, t: TFunction) => string;
 	renderConfirmBody?: (call: ToolCallBlock, t: TFunction) => ReactNode;
 	/** Trigger-line content, laid out before the state icon / chevron. */

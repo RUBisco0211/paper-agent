@@ -9,6 +9,7 @@ from .library import build_library_tools
 from .questions import build_question_tool
 from .schedules import build_schedule_tool
 from .scope import prepare_schedule_scope
+from .subagent import CallSubagentTool
 from .web import build_web_tools
 
 
@@ -30,6 +31,7 @@ async def build_agent_tools(
             session_id,
             always_allow_import=policy.get("import_selected_papers", False),
         ),
+        CallSubagentTool(user_id,session_id),
         build_question_tool(),
         build_schedule_tool(
             user_id,

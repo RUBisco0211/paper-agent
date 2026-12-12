@@ -55,3 +55,14 @@ it("shows a missing conversation when the task is not visible", async () => {
   renderRun("/scheduled/other-task/runs/run-1")
   expect(await screen.findByText("会话不存在")).toBeTruthy()
 })
+
+it("keeps the active run open when its task sidebar closes and reopens", async () => {
+  const user = userEvent.setup()
+  renderRun("/scheduled/task-1/runs/run-1")
+  const run = await screen.findByText("运行会话 run-1")
+  await user.click(screen.getByRole("button", { name: "收起定时任务侧栏" }))
+  expect(screen.queryByRole("button", { name: "问候" })).toBeNull()
+  await user.click(screen.getByRole("button", { name: "展开定时任务侧栏" }))
+  expect(screen.getByRole("button", { name: "问候" }).getAttribute("data-active")).toBe("true")
+  expect(screen.getByText("运行会话 run-1")).toBe(run)
+})

@@ -81,10 +81,12 @@ export const toolArgClass =
  * ``gap-x-2``); tools never touch the Collapsible / state icon themselves.
  */
 export function ToolCallRow({
+	defaultOpen,
 	pair,
 	header,
 	body,
 }: {
+	defaultOpen?: boolean;
 	pair: ToolCallWithResult;
 	header: ReactNode;
 	body?: ReactNode;
@@ -118,7 +120,7 @@ export function ToolCallRow({
 	if (!expandable) return row;
 
 	return (
-		<Collapsible>
+		<Collapsible defaultOpen={defaultOpen}>
 			<CollapsibleTrigger asChild>{row}</CollapsibleTrigger>
 			<CollapsibleContent>{body}</CollapsibleContent>
 		</Collapsible>

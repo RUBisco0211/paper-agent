@@ -19,6 +19,8 @@ from sqlalchemy import select
 
 from app.platform.config import settings
 
+from .subagents import ParentSessions
+
 _PREFIX = "enc:v1:"
 _SALT = b"paper-agent:credential-key:v1"
 
@@ -37,7 +39,7 @@ class PublicCredentialRecord(CredentialRecord):
         return payload
 
 
-class EncryptedCredentialStorage(AsyncSQLAlchemyStorage):
+class EncryptedCredentialStorage(ParentSessions, AsyncSQLAlchemyStorage):
     """Preserve AgentScope storage behavior except credential encryption."""
 
     def __init__(

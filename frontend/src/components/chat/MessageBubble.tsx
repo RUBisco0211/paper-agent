@@ -29,7 +29,7 @@ import * as mime from 'mime-types';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { renderToolCall } from '@/components/chat/toolRenderers';
+import { isStandalone, renderToolCall } from '@/components/chat/toolRenderers';
 import { countDiffStats, DiffStats, getResultDiff } from '@/components/chat/toolRenderers/shared';
 import type { TFunction, ToolCallWithResult } from '@/components/chat/toolRenderers/types';
 import { Markdown } from '@/components/markdown/Markdown';
@@ -59,6 +59,7 @@ import { formatNumber, formatTime } from '@/lib/common';
 import { toast } from 'sonner';
 import { ContextMenu as ContextMenuPrimitive } from 'radix-ui';
 import { MentionBadge } from './MentionBadge';
+import { MessageTime } from './MessageTime';
 import { CitationBadge } from './CitationBadge';
 import { QuoteBadge } from './QuoteBadge';
 import { messageQuoteKey, messageReferenceFromSelection, readQuoteReferences, readQuotedBody } from './quoteReferences';
@@ -141,7 +142,10 @@ function groupToolCalls(content: ContentBlock[]): ExtendedContentBlock[] {
 			result.push(item.block);
 		} else {
 			const entry = callMap.get(item.id);
-			if (entry) current.push(entry);
+			if (entry && isStandalone(entry.call.name)) {
+				flush();
+				result.push({ type: 'tool_call_group', calls: [entry] });
+			} else if (entry) current.push(entry);
 		}
 	}
 	flush();
@@ -422,7 +426,7 @@ interface MessageBubbleProps {
 	activeAnnotationKey?: string | null;
 	/** Citation ids this session registered; markers outside it stay literal. */
 	registeredCitations?: ReadonlySet<string>;
-	onUserConfirm: (
+	onUserConfirm?: (
 		toolCallBlock: ToolCallBlock,
 		confirm: boolean,
 		replyId: string,
@@ -580,9 +584,6 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 		mentions,
 		(mention) => `@${mention.title}`,
 	);
-	const timestamp = isUser ? message.created_at : message.finished_at;
-	const messageTime = timestamp ? new Date(timestamp) : null;
-	const validMessageTime = messageTime && !Number.isNaN(messageTime.getTime()) ? messageTime : null;
 
 	async function copyMessage() {
 		try {
@@ -667,7 +668,7 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 					</AttachmentGroup>
 				)}
 				{(!isUser || messageText) && (
-					<MessageFooter className="-mt-1.5 flex items-center gap-1">
+					<MessageFooter className="-mt-1.5 flex flex-wrap items-center gap-1">
 						{!isUser && (
 						<Badge
 							className="font-mono"
@@ -701,7 +702,7 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 						</Badge>
 						)}
 						{messageText && (isUser || !isRunning) && (
-							<div className="flex items-center gap-0.5">
+							<div className="mr-1 flex items-center gap-0.5">
 								<Button variant="ghost" size="icon-xs" aria-label="复制消息" title="复制消息" onClick={() => void copyMessage()}>
 									<Copy />
 								</Button>
@@ -712,14 +713,11 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 								)}
 							</div>
 						)}
-						{messageText && (isUser || !isRunning) && validMessageTime && (
-							<time
-								className="ml-1 tabular-nums text-muted-foreground"
-								dateTime={validMessageTime.toISOString()}
-								title={`${isUser ? '发送于' : '完成于'} ${validMessageTime.toLocaleString('zh-CN')}`}
-							>
-								{new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(validMessageTime)}
-							</time>
+						{messageText && (isUser || !isRunning) && (
+							<MessageTime
+								timestamp={isUser ? message.created_at : message.finished_at}
+								label={isUser ? '发送于' : '完成于'}
+							/>
 						)}
 					</MessageFooter>
 				)}
@@ -917,6 +915,9 @@ export function MessageBlock({ block, ...props }: MessageBlockProps) {
 			);
 		}
 		case 'tool_call_group': {
+			if (block.calls.length === 1 && isStandalone(block.calls[0].call.name)) {
+				return renderToolCall(block.calls[0], t);
+			}
 			const { title, insertions, deletions } = summarizeToolGroup(block.calls, t);
 			const allFinished = block.calls.some((c) => !c.result || c.result.state === 'running');
 			return (

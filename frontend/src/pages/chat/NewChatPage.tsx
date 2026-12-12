@@ -14,6 +14,7 @@ import {
 } from "@/lib/sessionNaming";
 import { describeError } from "@/lib/errors";
 import { chatApi } from "@/lib/api/agentscope/chat";
+import { ChatModelMenu } from "@/components/chat/ChatModelMenu";
 import { TextInput } from "@/components/chat/TextInput";
 import { mentionMetadata, mentionPlaceholders, mentionRequest, type MentionCandidate } from "@/lib/mentions";
 import { Button } from "@/components/ui/Button";
@@ -55,6 +56,7 @@ export function NewChatPage() {
   const pendingSession = useRef<{ agentId: string; sessionId: string } | null>(
     null,
   );
+  const pendingPresets = useRef<string[]>([]);
   const pendingMessage = useRef<Msg | null>(null);
   const namingStarted = useRef(false);
   const [pendingQuotes, setPendingQuotes] = useState<QuoteReference[]>([]);
@@ -98,9 +100,6 @@ export function NewChatPage() {
     models.data?.find(
       (item) => `${item.credential_id}:${item.model}` === modelKey,
     ) ?? models.data?.[0];
-  const selectedKey = selected
-    ? `${selected.credential_id}:${selected.model}`
-    : "";
   const efforts = selected
     ? reasoningEffortsForModel(
         catalog.data?.providers ?? [],
@@ -129,8 +128,9 @@ export function NewChatPage() {
   });
   const mentionCandidates = mentionCandidatesQuery.data ?? [];
 
-  async function sendFirst(blocks: ContentBlock[], retry = false) {
-    if (!selected || busy) return;
+  async function sendFirst(blocks: ContentBlock[], retry = false, presets: string[] = []) {
+    if (!selected || busy) return false;
+    if (!retry) pendingPresets.current = presets;
     setBusy(true);
     setError("");
     try {
@@ -203,6 +203,7 @@ export function NewChatPage() {
       const references = readQuoteReferences(message.metadata);
       if (references.length || mentionPayload.length) {
         await chatApi.triggerQuoted({
+          ...(pendingPresets.current.length > 0 && { subagent_presets: pendingPresets.current }),
           agent_id: session.agentId,
           session_id: session.sessionId,
           text: rendered.text,
@@ -211,6 +212,7 @@ export function NewChatPage() {
         });
       } else {
         await chatApi.trigger({
+          ...(pendingPresets.current.length > 0 && { subagent_presets: pendingPresets.current }),
           agent_id: session.agentId,
           session_id: session.sessionId,
           input: message,
@@ -220,6 +222,7 @@ export function NewChatPage() {
       navigate(`/chat/${session.agentId}/${session.sessionId}`, {
         replace: true,
       });
+      return true;
     } catch (cause) {
       setError(describeError(cause));
       setRetryText(
@@ -228,6 +231,7 @@ export function NewChatPage() {
           .map((block) => block.text)
           .join("\n"),
       );
+      return false;
     } finally {
       setBusy(false);
     }
@@ -292,7 +296,7 @@ export function NewChatPage() {
             }
             allowEmptyText={pendingQuotes.length > 0}
             headerSlot={
-              <div className="flex items-center gap-2 px-2 py-1">
+              <div className="flex flex-wrap items-center gap-2 px-2 py-1">
                 <Select
                   value={projectId || "global"}
                   onValueChange={(value) =>
@@ -312,53 +316,22 @@ export function NewChatPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select
-                  value={selectedKey}
-                  onValueChange={(value) => {
+                <ChatModelMenu
+                  models={models.data}
+                  current={selected}
+                  efforts={efforts}
+                  effort={effort}
+                  disabled={busy}
+                  onModelChange={(value) => {
                     setModelKey(value);
                     setEffort("default");
                   }}
-                  disabled={busy || !models.data?.length}
-                >
-                  <SelectTrigger className="max-w-56">
-                    <SelectValue placeholder="选择模型" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {models.data?.map((item) => (
-                      <SelectItem
-                        key={`${item.credential_id}:${item.model}`}
-                        value={`${item.credential_id}:${item.model}`}
-                      >
-                        {item.type.replace(/_credential$/, "")} · {item.model}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {efforts.length > 0 && (
-                  <Select
-                    value={effort}
-                    onValueChange={setEffort}
-                    disabled={busy}
-                  >
-                    <SelectTrigger
-                      className="h-8 w-32 border-0 bg-transparent text-xs"
-                      aria-label="思考强度"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="default">默认思考</SelectItem>
-                      {efforts.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
+                  onEffortChange={setEffort}
+                />
               </div>
             }
-            onSend={(blocks) => void sendFirst(blocks)}
+            enableResearch
+            onSend={(blocks, presets) => sendFirst(blocks, false, presets)}
             disabled={busy}
             sendDisabled={!selected}
             allowedInputTypes={[]}

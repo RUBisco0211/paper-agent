@@ -21,6 +21,7 @@ from .paper_agent import PaperAgent
 from .schedule_api import router as tool_schedule_router
 from .schedule_notifications import ScheduleNotificationStorage
 from .session_name import router as session_name_router
+from .subagents import SubagentStore
 from .tools import build_agent_tools
 from .tools.request import business_request, close_shared_clients
 from .workspace_manager import NoCapabilityWorkspaceManager
@@ -83,6 +84,7 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
     async def _lifespan(target: FastAPI):
         try:
             async with upstream_lifespan(target):
+                await SubagentStore(storage).start()
                 yield
         finally:
             await close_shared_clients()

@@ -9,6 +9,12 @@
 export type Uuid = string
 
 export interface ExternalPaperCandidate {
+  abstract?: string | null
+  venue?: string | null
+  cited_by_count?: number | null
+  citation_source?: string
+  openalex_id?: string | null
+  arxiv_id?: string | null
   source_id: string
   title: string
   doi?: string | null

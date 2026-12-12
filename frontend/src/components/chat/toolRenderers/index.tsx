@@ -2,6 +2,7 @@ import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import type { ReactNode } from 'react';
 
 import { ToolCallRow } from '@/components/chat/toolRenderers/shared';
+import { SubagentRenderer } from './SubagentRenderer';
 import { BashRenderer } from './BashRenderer';
 import {
 	defaultGetDisplayName,
@@ -19,7 +20,7 @@ import { PaperSearchRenderer } from './PaperSearchRenderer';
 import { PaperPageRenderer, PaperImageRenderer } from './PaperReadRenderer';
 import { WebSearchRenderer } from './WebSearchRenderer';
 import { WebFetchRenderer, WebExcerptRenderer } from './WebPageRenderer';
-import { PaperDiscoveryRenderer } from './PaperDiscoveryRenderer';
+import { candidatesOf, PaperDiscoveryRenderer, SourceRenderer } from './PaperDiscoveryRenderer';
 import { AskUserRenderer } from './AskUserRenderer';
 import type { TFunction, ToolCallWithResult, ToolRenderer } from './types';
 import { WriteRenderer } from './WriteRenderer';
@@ -37,6 +38,12 @@ const renderers: Record<string, ToolRenderer> = {
 	read_paper: PaperPageRenderer,
 	read_paper_image: PaperImageRenderer,
 	discover_papers: PaperDiscoveryRenderer,
+	deep_research_papers: { ...PaperDiscoveryRenderer, standalone: true },
+	create_reading_list: { ...PaperDiscoveryRenderer, standalone: true },
+	search_openalex: SourceRenderer,
+	search_semantic_scholar: SourceRenderer,
+	search_crossref: SourceRenderer,
+	call_subagent: SubagentRenderer,
 	web_search: WebSearchRenderer,
 	web_fetch: WebFetchRenderer,
 	web_extract_excerpt: WebExcerptRenderer,
@@ -45,6 +52,10 @@ const renderers: Record<string, ToolRenderer> = {
 
 function getRenderer(toolName: string): ToolRenderer {
 	return renderers[toolName] ?? {};
+}
+
+export function isStandalone(toolName: string) {
+	return getRenderer(toolName).standalone === true;
 }
 
 export function getDisplayName(call: ToolCallBlock, t: TFunction): string {
@@ -67,5 +78,10 @@ export function renderToolCall(pair: ToolCallWithResult, t: TFunction): ReactNod
 	const r = getRenderer(pair.call.name);
 	const header = r.renderHeader?.(pair, t) ?? defaultRenderHeader(pair, t);
 	const body = r.renderBody?.(pair, t) ?? defaultRenderBody(pair, t);
-	return <ToolCallRow key={pair.call.id} pair={pair} header={header} body={body} />;
+	// Older reviews can contain a successful offload receipt without a list.
+	const row: ToolCallWithResult =
+		r.renderBody === PaperDiscoveryRenderer.renderBody && pair.result?.state === 'success' && !candidatesOf(pair)
+			? { ...pair, result: { ...pair.result, state: 'error' } }
+			: pair;
+	return <ToolCallRow defaultOpen={r.standalone} key={pair.call.id} pair={row} header={header} body={body} />;
 }

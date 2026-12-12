@@ -40,7 +40,7 @@
 | 0029 | product | 引用与原文核对：按会话校验，无页码不编造 | 当前 | [0029-citation-and-source-view.md](decisions/0029-citation-and-source-view.md) |
 | 0030 | product | DOI / arXiv 标识符导入；无 PDF 保留待补全文 | 当前 | [0030-identifier-import.md](decisions/0030-identifier-import.md) |
 | 0031 | product | 端到端验收必须浏览器真实联调，样机与 mock 不算 | 当前 | [0031-e2e-acceptance.md](decisions/0031-e2e-acceptance.md) |
-| 0032 | frontend | 界面文案只说状态 / 动作 / 后果；用语表与禁用项 | 当前 | [0032-ui-copy-rules.md](decisions/0032-ui-copy-rules.md) |
+| 0032 | frontend | 界面文案以自明为先，简述状态、动作与后果 | 当前 | [0032-ui-copy-rules.md](decisions/0032-ui-copy-rules.md) |
 | 0033 | frontend | 前端以 web_ui 样式为底座做扩展：上游已有的直接沿用，特有部分在其体系内叠加 | 当前 | [0033-frontend-extend-web-ui.md](decisions/0033-frontend-extend-web-ui.md) |
 | 0034 | product | 领域术语与禁用同义词 | 当前 | [0034-domain-glossary.md](decisions/0034-domain-glossary.md) |
 | 0035 | security, agent | 原只验签/延迟撤销及否决回查片段由 0081 取代；其余边界保留 | 当前 | [0035-agent-service-access-token-revocation.md](decisions/0035-agent-service-access-token-revocation.md) |
@@ -64,7 +64,7 @@
 | 0066 | frontend, library | 分块只由定位按钮跳转，定位与复制有提示，点击 PDF 空白处取消高亮 | 当前 | [0066-paper-block-locate-action.md](decisions/0066-paper-block-locate-action.md) |
 | 0068 | agent, product, storage | AgentScope workspace 仅为运行时字段；新会话 ID 按会话隔离，项目 artifact 以业务项目归属并存对象存储 | 当前 | [0068-workspace-is-not-project-artifact-storage.md](decisions/0068-workspace-is-not-project-artifact-storage.md) |
 | 0070 | agent, security, ingest, frontend | 用户确认批量入库、精确标识符 PDF 获取与统一队列 | 当前 | [0070-approved-batch-paper-import.md](decisions/0070-approved-batch-paper-import.md) |
-| 0072 | agent, retrieval, frontend, product | 三来源聚合发现与手动在线检索；外部候选不登记 Citation | 当前 | [0072-multi-source-paper-discovery.md](decisions/0072-multi-source-paper-discovery.md) |
+| 0072 | agent, retrieval, frontend, product | 三来源聚合发现与手动在线检索；外部候选不登记 Citation | 部分被 0102 取代 | [0072-multi-source-paper-discovery.md](decisions/0072-multi-source-paper-discovery.md) |
 | 0075 | agent, frontend, product | Agent 提问由 Questionnaire 接续同一工具调用 | 当前 | [0075-ask-user-questionnaire-and-simple-library-layout.md](decisions/0075-ask-user-questionnaire-and-simple-library-layout.md) |
 | 0078 | data, security, agent | 用户偏好与浏览器时区按用户单行存业务库 JSONB；原子局部更新，无对象存储或 Redis | 当前 | [0078-user-settings-jsonb.md](decisions/0078-user-settings-jsonb.md) |
 | 0079 | agent, frontend, data, security | 输入框 `@` 资源、`$` Skill、`/` 流程；选中评论统一外层与带类型定位 | 当前 | [0079-composer-references-and-invocations.md](decisions/0079-composer-references-and-invocations.md) |
@@ -90,6 +90,9 @@
 | 0098 | agent, arch, data | AgentScope 升到 2.0.11：适配 origin/async workspace/workspace 列表签名，备份后迁移 AS 库与 agent 配置 | 当前 | [0098-agentscope-2-0-11-upgrade.md](decisions/0098-agentscope-2-0-11-upgrade.md) |
 | 0100 | agent | 文献阅读五字段压缩、按窗口封顶动态阈值（75%/160k）与程序提取的有界文献引用清单；局部取代 0010 默认字段 | 当前 | [0100-academic-context-compaction.md](decisions/0100-academic-context-compaction.md) |
 | 0101 | agent, retrieval, security | 可选交叉编码器重排：RRF 后裁剪前调用 Cohere 兼容 `/rerank`，复用 embedding Key，默认关闭，失败回退融合序 | 当前 | [0101-cross-encoder-rerank.md](decisions/0101-cross-encoder-rerank.md) |
+| 0102 | agent, retrieval, frontend, security | 快速与深度文献检索分开，深度检索逐次开启，候选池与聊天卡片分离 | 部分被 0103 取代 | [0102-quick-and-deep-paper-discovery.md](decisions/0102-quick-and-deep-paper-discovery.md) |
+| 0103 | agent, retrieval, frontend, data | 持久只读子会话、主会话停止与继续、统一左栏开关 | 部分被 0104 取代 | [0103-parent-controlled-subagents.md](decisions/0103-parent-controlled-subagents.md) |
+| 0104 | agent, data, frontend, retrieval | 通用委派、原生只读子会话与独立书单工具 | 当前 | [0104-generic-subagent-sessions.md](decisions/0104-generic-subagent-sessions.md) |
 
 状态取值：`当前` / `已被 NNNN 取代` / `已废弃`；合并来源见下表，原文仍可从 Git 历史读取。
 标签：`ingest` / `agent` / `arch` / `security` / `api` / `data` / `product` / `frontend`

@@ -8,9 +8,10 @@ class PdfSourceLocator(Protocol):
 
 
 class PaperDiscoveryAdapter(Protocol):
-    def search(self, query: str, limit: int) -> "PaperDiscoveryResult": ...
+    def search(self, query: str, limit: int, **options) -> "PaperDiscoveryResult": ...
 
 
 class PaperDiscoveryResult(Protocol):
     papers: list[dict]
     failed_sources: list[str]
+    source_errors: dict[str, str]

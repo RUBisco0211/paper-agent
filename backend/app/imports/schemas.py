@@ -1,7 +1,9 @@
 from datetime import datetime
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 
 class ImportRequest(BaseModel):
@@ -86,10 +88,22 @@ class DownloadRead(BaseModel):
 
 
 class DiscoveryRequest(BaseModel):
+    year_from: int | None = Field(default=None, ge=1000, le=9999)
+    year_to: int | None = Field(default=None, ge=1000, le=9999)
+    min_citations: int | None = Field(default=None, ge=0)
+    sort: Literal["relevance", "year", "citations"] = "relevance"
+    source: Literal["openalex", "semantic_scholar", "crossref"] | None = None
+
     user_id: UUID
     session_id: UUID
     query: str = Field(min_length=1, max_length=300)
     limit: int = Field(default=8, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def check_years(self) -> Self:
+        if self.year_from and self.year_to and self.year_from > self.year_to:
+            raise PydanticCustomError("invalid_year_range", "起始年份不能晚于结束年份")
+        return self
 
 
 class ManualDiscoveryRequest(BaseModel):
@@ -100,3 +114,4 @@ class ManualDiscoveryRequest(BaseModel):
 class DiscoveryResponse(BaseModel):
     papers: list[dict]
     failed_sources: list[str] = Field(default_factory=list)
+    source_errors: dict[str, str] = Field(default_factory=dict)

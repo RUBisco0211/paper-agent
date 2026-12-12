@@ -46,6 +46,10 @@ def discover_papers(
             session_id=payload.session_id,
             query=payload.query,
             limit=payload.limit,
+            **payload.model_dump(
+                exclude={"user_id", "session_id", "query", "limit"},
+                exclude_defaults=True,
+            ),
         )
     )
 

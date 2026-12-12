@@ -1,5 +1,5 @@
 import { client } from './client';
-import type { ChatRequest } from '@/types/agent';
+import type { ChatRequest, ChildSession } from '@/types/agent';
 
 /**
  * Chat API — fire-and-forget trigger for chat runs.
@@ -9,7 +9,10 @@ import type { ChatRequest } from '@/types/agent';
  * response body of this POST.
  */
 export const chatApi = {
+	subagents: (agentId: string, sessionId: string) =>
+		client.get<ChildSession[]>(`/chat/${sessionId}/subagents`, { agent_id: agentId }, { silent: true }),
 	triggerQuoted: (body: {
+		subagent_presets?: string[];
 		agent_id: string; session_id: string; text: string;
 		references: import('@/types/chat').QuoteReference[];
 		mentions?: { index: number; user_paper_id: string }[];

@@ -21,6 +21,10 @@ class BusinessRequestFailed(Exception):
 
     def __init__(self, status_code: int, body: dict) -> None:
         self.status_code = status_code
+        details = body.get("details")
+        self.source_errors = (
+            details.get("source_errors", {}) if isinstance(details, dict) else {}
+        )
         self.code = str(body.get("code") or "internal_error")
         self.message = str(body.get("message") or "")
         super().__init__(f"{self.code}: {self.message}")

@@ -57,6 +57,12 @@ const hasPendingToolCall = (msg: Msg | undefined): boolean => {
 	return false;
 };
 
+function canContinue(tail: Msg | undefined, running: boolean) {
+	return !running && !!tail && !hasPendingToolCall(tail) && (
+		tail.role === 'user' || (tail.role === 'assistant' && (!tail.finished_at || tail.finished_reason === 'interrupted'))
+	);
+}
+
 const hitlKey = (e: { worker_session_id: string; reply_id: string }) =>
 	`${e.worker_session_id}:${e.reply_id}`;
 
@@ -71,9 +77,8 @@ const hitlKey = (e: { worker_session_id: string; reply_id: string }) =>
  *   ``RequireUserConfirmEvent`` block is present.
  * - ``interrupting`` — the user has requested a stop and we are
  *   waiting for the backend's terminating ``ReplyEndEvent``. Stop
- *   button is shown but disabled so users cannot spam it. Falls back
- *   to ``idle`` after a 10s safety timeout in case the terminating
- *   event never arrives (dropped SSE frame, backend bug, etc.).
+ *   button stays disabled until the event arrives or a history
+ *   refresh reconciles the server state after 10s.
  */
 export type ReplyPhase = 'idle' | 'streaming' | 'interrupting';
 
@@ -167,8 +172,7 @@ export function useMessages(
 	const currentReplyRef = useRef<Msg | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
 	const rafRef = useRef<number | null>(null);
-	// Timer that reverts ``interrupting`` back to ``idle`` if the
-	// terminating REPLY_END never arrives (dropped SSE frame, etc.).
+	// Reconcile with stored history if the terminating REPLY_END is lost.
 	const interruptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const clearInterruptTimer = useCallback(() => {
@@ -247,6 +251,7 @@ export function useMessages(
 				}
 				clearInterruptTimer();
 				setPhase('idle');
+				setHistoryInterrupted(currentReplyRef.current?.finished_reason === 'interrupted');
 				currentReplyRef.current = null;
 			} else if (currentReplyRef.current) {
 				appendEvent(currentReplyRef.current, event);
@@ -299,56 +304,30 @@ export function useMessages(
 		abortRef.current = controller;
 		let cancelled = false;
 
+		function restoreHistory(messages: Msg[], running: boolean) {
+			const tail = messages.at(-1);
+			const pending = hasPendingToolCall(tail);
+			const active = running || pending;
+			if (!active) clearInterruptTimer();
+			msgsRef.current = messages;
+			currentReplyRef.current = tail?.role === 'assistant' && (pending || (running && !tail.finished_at))
+				? tail : null;
+			setMsgs([...messages]);
+			setHistoryInterrupted(canContinue(tail, running));
+			setPhase(!active ? 'idle' : interruptTimerRef.current !== null ? 'interrupting' : 'streaming');
+		}
+
 		(async () => {
-			// 1. Fetch persisted history — unless this tab just created the
-			// session, in which case there is provably none.
-			if (takeFreshlyCreated(sessionId)) {
+			// A new draft already triggered its first message before navigation.
+			if (takeFreshlyCreated(sessionId)) setPhase('streaming');
+			try {
+				const { messages, is_running } = await sessionApi.messages(sessionId, agentId);
+				if (cancelled) return;
+				restoreHistory(messages, is_running);
+			} catch (e) {
+				if (!cancelled) setError(e as Error);
+			} finally {
 				if (!cancelled) setLoadedKey(`${agentId}:${sessionId}`);
-			} else {
-				try {
-					const { messages, is_running } = await sessionApi.messages(sessionId, agentId);
-					if (cancelled) return;
-					msgsRef.current = messages;
-					// If a reply is in flight (running on a worker) OR the
-					// tail msg is parked on a pending tool_call (awaiting
-					// user confirmation / external execution), initialise the
-					// phase to ``streaming`` so the interrupt button is
-					// available immediately — otherwise a fresh page load
-					// while parked leaves the UI stuck on ``idle`` with no
-					// way to abort.
-					const tail = messages[messages.length - 1];
-					setHistoryInterrupted(
-						!is_running && !!tail && (
-							tail.role === 'user' ||
-							(tail.role === 'assistant' && !tail.finished_at)
-						),
-					);
-					if (is_running || hasPendingToolCall(tail)) {
-						setPhase('streaming');
-						if (hasPendingToolCall(tail)) {
-							// Prime the ref so continuation events (which
-							// arrive without a fresh REPLY_START) apply to
-							// the right msg.
-							currentReplyRef.current = tail ?? null;
-						}
-					}
-					// Published synchronously, not through `scheduleUpdate`:
-					// its requestAnimationFrame batching exists for
-					// high-frequency streaming deltas, and deferring here
-					// would let `loadedKey` below clear `loading` a frame
-					// before the messages land — painting the empty-session
-					// greeting over a conversation that does have history.
-					// Both setters now land in the same React batch.
-					setMsgs([...msgsRef.current]);
-				} catch (e) {
-					if (!cancelled) setError(e as Error);
-				} finally {
-					// Marks the load done whether it succeeded or threw —
-					// an error surfaces through `error`, and leaving
-					// `loading` stuck on would hide it behind a spinner
-					// forever.
-					if (!cancelled) setLoadedKey(`${agentId}:${sessionId}`);
-				}
 			}
 
 			// 2. Open SSE long connection for live events
@@ -377,17 +356,7 @@ export function useMessages(
 				try {
 					const { messages, is_running } = await sessionApi.messages(sessionId, agentId);
 					if (cancelled) break;
-					const tail = messages[messages.length - 1];
-					msgsRef.current = messages;
-					currentReplyRef.current = is_running && tail?.role === 'assistant' ? tail : null;
-					setMsgs([...messages]);
-					setPhase(is_running ? 'streaming' : 'idle');
-					setHistoryInterrupted(
-						!is_running && !!tail && (
-							tail.role === 'user' ||
-							(tail.role === 'assistant' && !tail.finished_at)
-						),
-					);
+					restoreHistory(messages, is_running);
 					setError(null);
 					setReconnecting(false);
 				} catch (e) {
@@ -419,8 +388,12 @@ export function useMessages(
 			content: ContentBlock[],
 			references: QuoteReference[] = [],
 			mentions: MentionCandidate[] = [],
+			presets: string[] = [],
 		): Promise<boolean> => {
-			if (!agentId || !sessionId) return false;
+			if (!agentId || !sessionId || phase !== 'idle') return false;
+			clearInterruptTimer();
+			setError(null);
+			setPhase('streaming');
 			const boundedReferences = references.map((reference) => reference.kind === 'pdf_selection'
 				? { ...reference, rects: normalizePdfQuoteRects(reference.rects ?? []) }
 				: reference);
@@ -443,6 +416,7 @@ export function useMessages(
 			try {
 				if (boundedReferences.length || mentionPayload.length) {
 					const accepted = await chatApi.triggerQuoted({
+						...(presets.length > 0 && { subagent_presets: presets }),
 						agent_id: agentId, session_id: sessionId,
 						text: rendered.text,
 						references: boundedReferences,
@@ -451,20 +425,39 @@ export function useMessages(
 					userMsg.id = accepted.message_id;
 					scheduleUpdate();
 				} else await chatApi.trigger({
+					...(presets.length > 0 && { subagent_presets: presets }),
 					agent_id: agentId,
 					session_id: sessionId,
 					input: userMsg,
 				});
 				return true;
 			} catch (e) {
+				setPhase('idle');
+				setHistoryInterrupted(historyInterrupted);
 				msgsRef.current = msgsRef.current.filter((item) => item.id !== userMsg.id);
 				scheduleUpdate();
 				setError(e as Error);
 				return false;
 			}
 		},
-		[agentId, sessionId, scheduleUpdate],
+		[agentId, sessionId, scheduleUpdate, phase, historyInterrupted, clearInterruptTimer],
 	);
+
+	const continueReply = useCallback(async () => {
+		const tail = msgsRef.current.at(-1);
+		if (!agentId || !sessionId || phase !== 'idle' || !historyInterrupted || !tail) return;
+		clearInterruptTimer();
+		setPhase('streaming');
+		setHistoryInterrupted(false);
+		setError(null);
+		try {
+			await chatApi.trigger({agent_id: agentId, session_id: sessionId, input: null, continue_from: tail.id});
+		} catch (cause) {
+			setPhase('idle');
+			setHistoryInterrupted(true);
+			setError(cause as Error);
+		}
+	}, [agentId, sessionId, phase, historyInterrupted, clearInterruptTimer]);
 
 	/**
 	 * Confirm or deny a tool call (human-in-the-loop). Fires a
@@ -547,8 +540,7 @@ export function useMessages(
 	 * on HITL). Optimistically moves ``phase`` to ``interrupting`` so
 	 * the UI can disable the Stop button; the phase reverts to
 	 * ``idle`` when the backend's terminating ``ReplyEndEvent``
-	 * arrives via SSE (or after a 10s safety timeout, in case that
-	 * event is lost).
+	 * arrives via SSE or history confirms that generation has stopped.
 	 *
 	 * Backend contract:
 	 * - 202: interrupt was accepted (cancel signal broadcast for a
@@ -559,24 +551,41 @@ export function useMessages(
 	 *   spamming this callback is safe.
 	 */
 	const interrupt = useCallback(async () => {
-		if (!agentId || !sessionId) return;
-		// Only escalate to ``interrupting`` if a reply is actually in
-		// flight; if we're already idle (SSE completed just before the
-		// click) leave the phase alone.
-		setPhase((prev) => (prev === 'streaming' ? 'interrupting' : prev));
-		clearInterruptTimer();
-		interruptTimerRef.current = setTimeout(() => {
-			interruptTimerRef.current = null;
-			setPhase((prev) => (prev === 'interrupting' ? 'idle' : prev));
+		if (!agentId || !sessionId || phase !== 'streaming' || interruptTimerRef.current !== null) return;
+		setPhase('interrupting');
+		const timer = setTimeout(async () => {
+			try {
+				const { messages, is_running } = await sessionApi.messages(sessionId, agentId);
+				// A late SSE event or route change supersedes this snapshot.
+				if (interruptTimerRef.current !== timer) return;
+				const tail = messages.at(-1);
+				if (is_running || hasPendingToolCall(tail)) {
+					setPhase('streaming');
+					return;
+				}
+				msgsRef.current = messages;
+				currentReplyRef.current = null;
+				setMsgs([...messages]);
+				setHistoryInterrupted(canContinue(tail, false));
+				setPhase('idle');
+			} catch (e) {
+				if (interruptTimerRef.current !== timer) return;
+				setPhase('streaming');
+				setError(e as Error);
+			} finally {
+				if (interruptTimerRef.current === timer) interruptTimerRef.current = null;
+			}
 		}, INTERRUPT_TIMEOUT_MS);
+		interruptTimerRef.current = timer;
 		try {
 			await sessionApi.interrupt(sessionId, agentId);
 		} catch (e) {
+			if (interruptTimerRef.current !== timer) return;
 			clearInterruptTimer();
-			setPhase((prev) => (prev === 'interrupting' ? 'idle' : prev));
+			setPhase((prev) => (prev === 'interrupting' ? 'streaming' : prev));
 			setError(e as Error);
 		}
-	}, [agentId, sessionId, clearInterruptTimer]);
+	}, [agentId, sessionId, phase, clearInterruptTimer]);
 
 	/**
 	 * Confirm or deny a tool call that a *team member* is awaiting,
@@ -661,6 +670,7 @@ export function useMessages(
 		error,
 		reconnecting,
 		historyInterrupted,
+		continueReply,
 		send,
 		onUserConfirm,
 		onExternalAnswer,

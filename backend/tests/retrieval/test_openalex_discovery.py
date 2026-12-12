@@ -2,9 +2,9 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
+from app.imports.depends import get_discovery_adapter
 from app.platform.config import settings
 from app.platform.discovery import DiscoveryResult
-from app.imports.depends import get_discovery_adapter
 from tests.conftest import auth_headers
 
 
@@ -75,3 +75,22 @@ def test_discovery_rejects_an_unbound_session_before_calling_openalex(
         },
     )
     assert response.status_code == 404
+
+
+def test_discovery_rejects_inverted_years_when_searching_a_single_source(
+    client, api_prefix, monkeypatch
+):
+    monkeypatch.setattr(settings, "agent_internal_key", "a" * 64)
+    response = client.post(
+        f"{api_prefix}/internal/discover-papers",
+        headers={"X-Agent-Internal-Key": "a" * 64},
+        json={
+            "user_id": str(uuid4()),
+            "session_id": str(uuid4()),
+            "query": "test",
+            "source": "crossref",
+            "year_from": 2026,
+            "year_to": 2024,
+        },
+    )
+    assert response.status_code == 422

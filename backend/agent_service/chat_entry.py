@@ -40,7 +40,10 @@ from .quoted_chat import (
     render_quoted_content,
     validate_message_quote,
 )
+from .subagents import SubagentStore
+from .tools.presets import PRESETS
 from .tools.request import BusinessRequestFailed, business_request
+from .tools.subagent import subagent_turn
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 UserId = Annotated[str, Depends(get_current_user_id)]
@@ -56,6 +59,8 @@ class ChatEntryRequest(ChatRequest):
 
     # Reference-only sends carry no ready-made message.
     input: Any = None
+    continue_from: str | None = Field(default=None, min_length=1, max_length=255)
+    subagent_presets: list[str] = Field(default_factory=list, max_length=8)
     text: str = Field(default="", max_length=20000)
     references: list[Quote] = Field(default_factory=list, max_length=8)
     mentions: list[PaperMention] = Field(default_factory=list, max_length=50)
@@ -74,6 +79,16 @@ def take_over_chat_route() -> None:
     ]
 
 
+@router.get("/{session_id}/subagents")
+async def list_subagents(
+    session_id: str, agent_id: str, user_id: UserId, storage: StorageDep
+):
+    session = await storage.get_session(user_id, agent_id, session_id)
+    if session is None or session.user_id != user_id or session.agent_id != agent_id:
+        raise HTTPException(404, "session_not_found")
+    return await SubagentStore(storage).list_for_parent((user_id, agent_id, session_id))
+
+
 @router.post("/", response_model=ChatTriggerResponse)
 async def chat(
     request: ChatEntryRequest,
@@ -84,22 +99,85 @@ async def chat(
     message_bus: MessageBusDep,
     access: AccessDep,
 ) -> ChatTriggerResponse:
+    store = SubagentStore(storage)
+    if any(key not in PRESETS for key in request.subagent_presets):
+        raise HTTPException(422, "请选择可用的预设")
+    if request.continue_from:
+        if (
+            request.input is not None
+            or request.subagent_presets
+            or request.references
+            or request.mentions
+            or request.text
+        ):
+            raise HTTPException(422, "继续回答时不能附加新任务")
+        scope = (user_id, request.agent_id, request.session_id)
+        session = await storage.get_session(*scope)
+        if (
+            session is None
+            or session.user_id != user_id
+            or session.agent_id != request.agent_id
+        ):
+            raise HTTPException(404, "session_not_found")
+        try:
+            turn_id, child = await store.continuation(scope, request.continue_from)
+        except ValueError as exc:
+            raise HTTPException(409, "会话已更新，请刷新后重试") from exc
+        # A hard restart can leave only the user message persisted. Feed it
+        # back under its original ID when it never reached the saved context.
+        original = None
+        if turn_id == request.continue_from and not any(
+            m.id == turn_id for m in session.state.context
+        ):
+            original = await storage.get_message(user_id, request.session_id, turn_id)
+        with subagent_turn(
+            user_id,
+            request.session_id,
+            [],
+            store=store,
+            agent_id=request.agent_id,
+            turn_id=turn_id,
+            resume=child,
+            continuing=True,
+        ):
+            return await upstream_chat(
+                request=ChatRequest(
+                    agent_id=request.agent_id,
+                    session_id=request.session_id,
+                    input=original,
+                ),
+                user_id=user_id,
+                chat_service=chat_service,
+                chat_run_registry=registry,
+                message_bus=message_bus,
+            )
     if not request.references and not request.mentions:
-        return await upstream_chat(
-            request=ChatRequest(
-                agent_id=request.agent_id,
-                session_id=request.session_id,
-                input=request.input,
-            ),
-            user_id=user_id,
-            chat_service=chat_service,
-            chat_run_registry=registry,
-            message_bus=message_bus,
+        if await store.is_child(user_id, request.session_id):
+            raise HTTPException(404, "session_not_found")
+        plain = ChatRequest(
+            agent_id=request.agent_id,
+            session_id=request.session_id,
+            input=request.input,
         )
+        if request.subagent_presets and getattr(plain.input, "role", None) != "user":
+            raise HTTPException(422, "子任务仅适用于新的提问")
+        with subagent_turn(
+            user_id,
+            request.session_id,
+            request.subagent_presets,
+            store=store,
+            agent_id=request.agent_id,
+            turn_id=getattr(plain.input, "id", ""),
+        ):
+            return await upstream_chat(
+                request=plain,
+                user_id=user_id,
+                chat_service=chat_service,
+                chat_run_registry=registry,
+                message_bus=message_bus,
+            )
 
-    session = await storage.get_session(
-        user_id, request.agent_id, request.session_id
-    )
+    session = await storage.get_session(user_id, request.agent_id, request.session_id)
     if (
         session is None
         or session.user_id != user_id
@@ -107,8 +185,7 @@ async def chat(
     ):
         raise HTTPException(404, "session_not_found")
     if any(
-        isinstance(ref, PaperQuote) and ref.include_image
-        for ref in request.references
+        isinstance(ref, PaperQuote) and ref.include_image for ref in request.references
     ):
         model_config = session.config.chat_model_config
         if model_config is None:
@@ -118,9 +195,7 @@ async def chat(
         try:
             model = await get_model(user_id, model_config, access)
         except Exception as exc:
-            raise HTTPException(
-                422, "当前模型暂不可用，请检查模型配置后重试"
-            ) from exc
+            raise HTTPException(422, "当前模型暂不可用，请检查模型配置后重试") from exc
         if not model_supports_images(model):
             raise HTTPException(
                 422, "当前模型不支持图片，请切换支持图片输入的模型后重试"
@@ -146,9 +221,8 @@ async def chat(
             )
             ref.source_title = resolved.get("title")
             if ref.include_image:
-                if (
-                    not resolved.get("image_base64")
-                    or not resolved.get("image_media_type")
+                if not resolved.get("image_base64") or not resolved.get(
+                    "image_media_type"
                 ):
                     raise ValueError("image_unavailable")
                 image_blocks.append(
@@ -160,9 +234,7 @@ async def chat(
                     )
                 )
         except ValueError as exc:
-            raise HTTPException(
-                422, "引用的消息已不可用，请重新选择后发送"
-            ) from exc
+            raise HTTPException(422, "引用的消息已不可用，请重新选择后发送") from exc
         except BusinessRequestFailed as exc:
             status_code = 422 if exc.status_code == 422 else 404
             detail = (
@@ -209,9 +281,7 @@ async def chat(
                 status_code, "引用的文献已不可用或不在当前会话范围"
             ) from exc
         except httpx.RequestError as exc:
-            raise HTTPException(
-                503, "引用文献暂时无法核验，请稍后重试"
-            ) from exc
+            raise HTTPException(503, "引用文献暂时无法核验，请稍后重试") from exc
         resolved_mentions[mention.index] = {
             "title": resolved.get("title"),
             "has_fulltext": bool(resolved.get("has_fulltext")),
@@ -242,15 +312,23 @@ async def chat(
         },
     )
     try:
-        registry.spawn(
-            chat_service.run(
-                user_id=user_id,
+        with subagent_turn(
+            user_id,
+            request.session_id,
+            request.subagent_presets,
+            store=store,
+            agent_id=request.agent_id,
+            turn_id=message.id,
+        ):
+            registry.spawn(
+                chat_service.run(
+                    user_id=user_id,
+                    session_id=request.session_id,
+                    agent_id=request.agent_id,
+                    input_msg=message,
+                ),
                 session_id=request.session_id,
-                agent_id=request.agent_id,
-                input_msg=message,
-            ),
-            session_id=request.session_id,
-        )
+            )
     except RuntimeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return ChatTriggerResponse(

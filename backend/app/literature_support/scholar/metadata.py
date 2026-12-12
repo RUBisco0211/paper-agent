@@ -20,6 +20,7 @@ from app.literature_support.scholar.identifiers import Identifier, IdentifierTyp
 from app.platform.config import settings
 from app.platform.errors import AppError, ErrorCode
 from app.platform.outbound_http import HttpClientFactory, default_http_client_factory
+from app.platform.scholar_fields import crossref_year
 
 logger = structlog.get_logger(__name__)
 
@@ -312,7 +313,7 @@ def _crossref_metadata(message: dict, identifier: Identifier) -> ProviderMetadat
         authors=[author for author in authors if author],
         abstract=_strip_markup(message.get("abstract")),
         doi=message.get("DOI") or identifier.value,
-        year=_crossref_year(message),
+        year=crossref_year(message),
         venue=_first(message.get("container-title")),
         pdf_url=pdf_url,
         extra={
@@ -377,14 +378,6 @@ def _first(values: list | None) -> str | None:
     if not values:
         return None
     return values[0]
-
-
-def _crossref_year(message: dict) -> int | None:
-    for key in ("published-print", "published-online", "issued", "created"):
-        parts = (message.get(key) or {}).get("date-parts") or []
-        if parts and parts[0] and isinstance(parts[0][0], int):
-            return parts[0][0]
-    return None
 
 
 def _format_author(given: str | None, family: str | None) -> str:

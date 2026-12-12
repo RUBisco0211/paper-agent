@@ -50,6 +50,7 @@
 | `app/literature_support/evidence/`               | 引用定位与证据排序的纯逻辑。                                                                                        |
 | `app/agent/`                                     | 业务侧模型目录支持。                                                                                                |
 | `agent_service/paper_agent.py`                   | AgentScope 智能体行为和系统提示词。                                                                                 |
+| `agent_service/subagents.py`、`tools/subagent.py` | 复用 AgentScope 会话和消息，按主会话授权委派、保存与恢复子任务。预设在 `tools/presets.py` 注册，业务书单由文献工具生成（0104）。 |
 | `agent_service/tools/`                           | Agent 工具按库内文献、库外发现与入库、提问和系统功能分组；默认全部可见，写工具使用 HITL；经业务内部 HTTP API 调用。 |
 | `agent_service/schedule_api.py`                  | 内部任务创建接口，继承 AgentScope 会话模型配置并启用任务。                                                          |
 | `agent_service/auth.py`、`credential_storage.py` | 用户认证与加密凭据存储适配。                                                                                        |
