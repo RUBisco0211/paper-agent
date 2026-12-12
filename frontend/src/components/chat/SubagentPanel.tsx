@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { ArrowLeft, ChevronRight, LoaderCircle } from "lucide-react"
+import { ArrowLeft, Bot, LoaderCircle } from "lucide-react"
 
 import { MessageBubble } from "@/components/chat/MessageBubble"
 import { MessageTime } from "@/components/chat/MessageTime"
+import { rightPanel } from "@/components/layout/rightPanelStyles"
 import { Button } from "@/components/ui/Button"
 import type { ChildSession } from "@/types/agent"
 
@@ -20,17 +21,17 @@ export function SubagentPanel({ sessions, callId }: { sessions: ChildSession[]; 
   const child = selected === undefined && callId
     ? sessions.find(s => s.calls.includes(callId))
     : sessions.find(s => s.id === selected)
-  if (!child) return <div className="divide-y">
-    {!sessions.length && <p role="status" className="p-4 text-muted-foreground">暂无子任务</p>}
-    {sessions.map(s => <button key={s.id} type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-accent" onClick={() => setSelected(s.id)}>
-      <span className="min-w-0 flex-1 space-y-1">
-        <span className="line-clamp-2 break-words font-medium">{s.task}</span>
-        <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+  if (!child) return <div className={rightPanel.list}>
+    {!sessions.length && <p role="status" className="p-2 text-muted-foreground">暂无子任务</p>}
+    {sessions.map(s => <button key={s.id} type="button" className={rightPanel.item} onClick={() => setSelected(s.id)}>
+      <Bot className={rightPanel.icon} />
+      <span className={rightPanel.content}>
+        <span className="line-clamp-2 break-words" title={s.task}>{s.task}</span>
+        <span className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 ${rightPanel.metadata}`}>
           <State status={s.status} />
           <MessageTime timestamp={s.messages[0]?.created_at} label="调用于" />
         </span>
       </span>
-      <ChevronRight className="size-4 shrink-0" />
     </button>)}
   </div>
 

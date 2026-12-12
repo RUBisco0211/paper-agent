@@ -54,7 +54,11 @@ it("shows MinerU block type tabs and locates a block only when its locate button
     </QueryClientProvider>,
   )
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("tab", { name: /^表格/ }))
+  const tableTab = await screen.findByRole("tab", { name: /^表格/ })
+  expect(tableTab.getAttribute("data-variant")).toBe("ghost")
+  await user.click(tableTab)
+  expect(tableTab.getAttribute("data-variant")).toBe("secondary")
+  expect(tableTab.getAttribute("data-size")).toBe("sm")
   await user.click(await screen.findByText("结果表"))
   expect(screen.getByText("PDF 第 1 页")).toBeTruthy()
   await user.click(screen.getByRole("button", { name: "定位分块" }))

@@ -1,4 +1,5 @@
 import { ExpandSidebar, SectionSidebar } from "@/components/layout/SectionSidebar";
+import { rightPanel } from "@/components/layout/rightPanelStyles";
 import { OpenSubagentContext } from "@/components/chat/toolRenderers/SubagentRenderer";
 import { DiscoveryImportContext, RegisterImportContext, type ImportSelection } from "@/components/chat/toolRenderers/PaperDiscoveryRenderer";
 import { SubagentPanel } from "@/components/chat/SubagentPanel";
@@ -246,9 +247,9 @@ export function ChatPage() {
                   maxSize="75%"
                 >
                   <div className="flex h-full min-h-0 flex-col bg-background">
-                    {activeSession && <div role="group" aria-label="右侧栏" className="flex h-(--app-toolbar-height) shrink-0 items-center gap-1 border-b px-2">
-                      <Button size="sm" variant={viewingTasks ? "ghost" : "secondary"} aria-pressed={!viewingTasks} onClick={showPapers}><Library />文献</Button>
-                      <Button size="sm" variant={viewingTasks ? "secondary" : "ghost"} aria-pressed={viewingTasks} onClick={() => openChild()}><ListTree />子任务</Button>
+                    {activeSession && <div role="group" aria-label="右侧栏" className={rightPanel.toolbar}>
+                      <Button {...rightPanel.tab(!viewingTasks)} aria-pressed={!viewingTasks} onClick={showPapers}><Library />文献</Button>
+                      <Button {...rightPanel.tab(viewingTasks)} aria-pressed={viewingTasks} onClick={() => openChild()}><ListTree />子任务</Button>
                     </div>}
                     <div hidden={viewingTasks} className="min-h-0 flex-1">
                       <ConversationPapersPanel

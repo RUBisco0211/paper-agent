@@ -3,6 +3,7 @@ import { FileText, Plus, Search } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { rightPanel } from "@/components/layout/rightPanelStyles";
 
 import { AddPapersDialog } from "@/components/projects/AddPapersDialog";
 import { useApi } from "@/components/providers/ApiProvider";
@@ -157,7 +158,7 @@ export function ConversationPapersPanel({
       )}
       <div
         ref={listRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2"
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${rightPanel.list}`}
         onScroll={(event) => {
           const list = event.currentTarget;
           if (
@@ -192,10 +193,10 @@ export function ConversationPapersPanel({
               setReadingId(item.id);
               setLocatedQuote(null);
             }}
-            className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted"
+            className={rightPanel.item}
           >
-            <FileText className="mt-0.5 size-4 shrink-0" />
-            <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <FileText className={rightPanel.icon} />
+            <span className={rightPanel.content}>
               <span
                 className="line-clamp-2"
                 title={item.title || "未命名文献"}
@@ -204,7 +205,7 @@ export function ConversationPapersPanel({
               </span>
               {item.authors.length > 0 && (
                 <span
-                  className="line-clamp-1 text-xs text-muted-foreground"
+                  className={`line-clamp-1 ${rightPanel.metadata}`}
                   title={item.authors.join("、")}
                 >
                   {item.authors.join("、")}
@@ -212,7 +213,7 @@ export function ConversationPapersPanel({
               )}
               {(item.venue || item.year) && (
                 <span
-                  className="line-clamp-1 text-xs text-muted-foreground"
+                  className={`line-clamp-1 ${rightPanel.metadata}`}
                   title={[item.venue, item.year].filter(Boolean).join(" · ")}
                 >
                   {[item.venue, item.year].filter(Boolean).join(" · ")}

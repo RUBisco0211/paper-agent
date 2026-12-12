@@ -14,6 +14,13 @@ const child = {
   ],
 } as unknown as ChildSession
 
+it("uses the inset paper list layout when showing child sessions", () => {
+  render(<SubagentPanel sessions={[child]} />)
+  const row = screen.getByRole("button", { name: /校对摘要/ })
+  expect(row.parentElement?.classList.contains("p-2")).toBe(true)
+  expect(row.className.split(" ")).toEqual(expect.arrayContaining(["px-2", "py-2", "items-start", "hover:bg-muted"]))
+})
+
 it("shows the first invocation date and time when a task has resumed", () => {
   const resumed = structuredClone(child)
   resumed.calls.push("retry")

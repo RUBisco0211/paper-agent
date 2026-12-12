@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { ArrowLeft, BookOpenText, Copy, FileText, Info, LocateFixed, MessageSquarePlus, PanelRightClose, PanelRightOpen } from "lucide-react"
 import { useEffect, useState } from "react"
 import { usePanelRef } from "react-resizable-panels"
+import { Tabs as RadixTabs } from "radix-ui"
 import katex from "katex"
 import "katex/dist/katex.min.css"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
@@ -17,7 +18,8 @@ import type { PaperBlock } from "@/types/business"
 import { describeError, notifyError, notifySuccess } from "@/lib/errors"
 import { Button } from "@/components/ui/Button"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/Resizable"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/Tabs"
+import { Tabs } from "@/components/ui/Tabs"
+import { rightPanel } from "@/components/layout/rightPanelStyles"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/Tooltip"
 
 const BLOCK_LABELS: Record<string, string> = {
@@ -259,14 +261,14 @@ export function PaperReadingPage({ paperId: suppliedPaperId, embedded = false, o
         <ResizablePanel panelRef={blocksPanelRef} collapsible collapsedSize={0} defaultSize={embedded ? "45%" : "26rem"} minSize={embedded ? "35%" : "20rem"} maxSize={embedded ? "65%" : "50rem"} className="min-h-0 min-w-0">
           <aside aria-label="文献分块" className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
         {overview.data?.types.length ? <Tabs value={activeType ?? undefined} onValueChange={(value) => { setSelectedType(value); setSelectedBlock(null); setImageViewer(null) }} className="h-full min-h-0 flex-1 gap-0">
-          <div data-slot="app-toolbar" className="flex h-(--app-toolbar-height) shrink-0 items-center overflow-x-auto border-b px-2">
-            <TabsList variant="line" className="w-max">
-              {overview.data.types.map((type) => <TabsTrigger key={type} value={type}>
+          <RadixTabs.List data-slot="app-toolbar" aria-label="分块类别" className={rightPanel.toolbar}>
+            {overview.data.types.map((type) => <RadixTabs.Trigger key={type} value={type} asChild>
+              <Button {...rightPanel.tab(type === activeType)}>
                 {blockLabel(type)}
                 <span className="text-xs font-normal text-muted-foreground tabular-nums">{overview.data.counts?.[type] ?? 0}</span>
-              </TabsTrigger>)}
-            </TabsList>
-          </div>
+              </Button>
+            </RadixTabs.Trigger>)}
+          </RadixTabs.List>
           <TooltipProvider><div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
             {blocks.isError && <p role="alert" className="p-2 text-sm text-destructive">{describeError(blocks.error)}</p>}
             {blocks.data?.pages.flatMap((page) => page.items).map((block) => {
