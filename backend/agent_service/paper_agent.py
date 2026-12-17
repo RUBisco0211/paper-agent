@@ -1,7 +1,7 @@
 """AgentScope agent limited to the project's session-bound tool groups."""
 
 from agentscope.agent import Agent
-from agentscope.message import ToolResultBlock
+from agentscope.message import ToolCallBlock, ToolResultBlock
 from agentscope.permission import PermissionBehavior, PermissionRule
 from agentscope.tool import ToolGroup, Toolkit
 
@@ -14,7 +14,9 @@ from .tools.base import (
     PaperReadTool,
     ScheduleCreateTool,
 )
+from .tools.render_ui import ChartInputMiddleware, RenderUITool
 from .tools.subagent import CallSubagentTool, SubagentMiddleware, continuing_turn
+from .tools.ui_layout import normalize_chart_input
 
 LIBRARY_TOOLS = frozenset(
     {
@@ -28,7 +30,7 @@ LIBRARY_TOOLS = frozenset(
 WEB_TOOLS = frozenset({"web_search", "web_fetch", "web_extract_excerpt"})
 DISCOVERY_TOOLS = frozenset({"discover_papers", "import_selected_papers"})
 INTERACTION_TOOLS = frozenset({"ask_user"})
-SYSTEM_TOOLS = frozenset({"create_scheduled_task", "call_subagent"})
+SYSTEM_TOOLS = frozenset({"create_scheduled_task", "call_subagent", "render_ui"})
 PROJECT_TOOL_NAMES = (
     LIBRARY_TOOLS | WEB_TOOLS | DISCOVERY_TOOLS | INTERACTION_TOOLS | SYSTEM_TOOLS
 )
@@ -38,6 +40,18 @@ READING_GUIDANCE = """
 
 ## Delegation
 - call_subagent is disabled unless enabled by the system for this turn.
+
+- Use render_ui(task, input) only when a visual comparison, timeline or chart
+  improves the answer. Respect requests for plain text. At most 5 per turn.
+  Prefer Markdown for ordinary tables. Reserve visual tables for evidence links,
+  explicit visual requests or combined views. Do not add charts to a table-only request.
+  Use line charts for trends, grouped bars for comparisons (up to five columns
+  with the same unit), scatter plots for numeric tradeoffs, and heatmaps for
+  matrices (one row per distinct x/y pair plus a numeric value column).
+  Supply exact data in display order, label units, use null for missing values.
+  For citations use only registered search_papers IDs keyed by column.
+  Never put raw layout or code in the answer. After the last tool, always write
+  a self-contained conclusion for readers who receive text only.
 
 ## External discovery
 - Use discover_papers for quick external searches.
@@ -53,7 +67,16 @@ READING_GUIDANCE = """
   If a dense page is truncated and returns `next_block_id`, pass it back as
   `start_block_id` to continue reading the rest of that page.
 - Text from `read_paper` is for understanding. It is not citable: never cite it
-  and never invent a citation ID for it. Cite only evidence from `search_papers`.
+  and never invent a citation ID for it. Cite only evidence from `search_papers`,
+  and attach a `[cit_xxxx]` ID only to claims directly supported by that exact
+  snippet—never attach a library citation ID to content from `read_paper`,
+  `web_*`, or external sources.
+- When the user asks about specific content, methods, or numbers inside a
+  library paper, rely on library tools only: do not use `web_search`,
+  `web_fetch`, or `web_extract_excerpt` to substitute for missing library
+  evidence. If 2-3 focused library searches still find no evidence, state
+  clearly that the library paper does not report it instead of guessing or
+  searching the public web.
 - Figures appear in page text as `[图片 | block N | 第P页]`. Read one with
   `read_paper_image(paper_id, block_id)`; when the current model cannot view
   images you receive the caption and page only, so say so instead of guessing
@@ -94,15 +117,26 @@ class PaperAgent(Agent):
     def _save_to_context(self, blocks, usage=None):
         # ChatService reconstructs the displayed message from stream events.
         # Strip display-only data from the separate model/compaction state.
+        # AgentScope executes the completed model response separately
+        # from the display events emitted by ChartInputMiddleware.
+        blocks = [
+            b.model_copy(update={"input": normalize_chart_input(b.input)})
+            if isinstance(b, ToolCallBlock) and b.name == "render_ui"
+            else b
+            for b in blocks
+        ]
         cleaned = [
             b.model_copy(
                 update={
                     "metadata": {
-                        k: v for k, v in b.metadata.items() if k != "discovery"
+                        k: v
+                        for k, v in b.metadata.items()
+                        if k not in ("discovery", "ui")
                     }
                 }
             )
-            if isinstance(b, ToolResultBlock) and "discovery" in b.metadata
+            if isinstance(b, ToolResultBlock)
+            and ("discovery" in b.metadata or "ui" in b.metadata)
             else b
             for b in blocks
         ]
@@ -114,14 +148,18 @@ class PaperAgent(Agent):
         # but neither offload content nor inject workspace directory prompts.
         kwargs["offloader"] = None
         kwargs["context_config"] = build_paper_context_config(
-            kwargs.get("model"), kwargs.get("context_config"),
+            kwargs.get("model"),
+            kwargs.get("context_config"),
         )
         middlewares = list(kwargs.get("middlewares") or [])
         if not any(isinstance(item, PaperCompactionMiddleware) for item in middlewares):
             middlewares.append(PaperCompactionMiddleware())
         if not any(isinstance(item, PaperHarnessMiddleware) for item in middlewares):
             middlewares.append(PaperHarnessMiddleware())
-        middlewares.append(SubagentMiddleware())
+        middlewares.append(
+            SubagentMiddleware({RenderUITool.preset: RenderUITool.restore})
+        )
+        middlewares.append(ChartInputMiddleware())
         kwargs["middlewares"] = middlewares
         if kwargs.get("system_prompt"):
             kwargs["system_prompt"] += READING_GUIDANCE
@@ -141,6 +179,7 @@ class PaperAgent(Agent):
                         isinstance(tool, PaperReadTool)
                         and tool.name in LIBRARY_TOOLS | WEB_TOOLS | {"discover_papers"}
                     )
+                    or (isinstance(tool, RenderUITool) and tool.name == "render_ui")
                     or (
                         isinstance(tool, CallSubagentTool)
                         and tool.name == "call_subagent"
@@ -161,6 +200,8 @@ class PaperAgent(Agent):
         if set(allowed) != PROJECT_TOOL_NAMES:
             raise RuntimeError("Session-bound project tools are unavailable")
         for tool in allowed.values():
+            if isinstance(tool, RenderUITool):
+                tool.model = kwargs.get("model")
             if isinstance(tool, CallSubagentTool):
                 tool.model = kwargs.get("model")
                 if tool.enabled:

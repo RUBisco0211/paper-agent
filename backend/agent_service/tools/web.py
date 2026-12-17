@@ -19,10 +19,11 @@ def build_web_tools(user_id: str) -> list[ToolBase]:
     async def web_search(query: str, max_results: int = 5) -> dict:
         """Search the public web for background, terminology, or paper identities.
 
-        Use this when the user names something you cannot place from the
-        library alone, such as an acronym or a method name, and you need to
-        find out what it refers to. Each result is a title, a URL and a short
-        snippet, and none of them carries a citation identifier.
+        Use this only for external background context the library cannot supply,
+        such as an unfamiliar acronym or method name. Do not use it to look up
+        missing results, tables, or claims for a paper already in the library,
+        and never attach a library `cit_xxxx` ID to web-sourced content. Each
+        result is a title, a URL and a short snippet with no citation ID.
         """
         return await _call(
             "web_search",
