@@ -250,6 +250,20 @@ def run_vector(chunks, paper_ids, query: str, adapter) -> list[str]:
     )
 
 
+def _rerank_with_retry(rerank, query: str, docs: list[str]) -> list[float] | None:
+    from app.literature_support.evidence.rerank import RerankUnavailable
+
+    for attempt in range(3):
+        try:
+            return rerank.rerank(query, docs)
+        except RerankUnavailable as exc:
+            if attempt == 2:
+                print(f"warning: rerank failed after 3 attempts ({exc}); falling back")
+                return None
+            time.sleep(1.0 * (2**attempt))
+    return None
+
+
 def run_hybrid(chunks, paper_ids, query: str, adapter=None, rerank=None) -> list[str]:
     from app.literature_support.evidence.ranking import (
         apply_budgets,
@@ -269,8 +283,9 @@ def run_hybrid(chunks, paper_ids, query: str, adapter=None, rerank=None) -> list
     fused = reciprocal_rank_fusion(keyword, vector, k=RRF_K)
     if rerank is not None and fused:
         head = fused[:CANDIDATES]
-        scores = rerank.rerank(query, [item.snippet for item in head])
-        fused = apply_relevance(head, scores) + fused[CANDIDATES:]
+        scores = _rerank_with_retry(rerank, query, [item.snippet for item in head])
+        if scores is not None:
+            fused = apply_relevance(head, scores) + fused[CANDIDATES:]
     evidence = apply_budgets(
         fused,
         max_evidence=CANDIDATES,
@@ -360,6 +375,29 @@ def alignment_coverage(
     }
 
 
+class _CachingEmbedder:
+    """Cache query vectors across ablation arms so each unique query embeds once."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.model = inner.model
+        self._cache: dict[str, list[float]] = {}
+
+    def embed_query(self, query: str) -> list[float]:
+        if query in self._cache:
+            return self._cache[query]
+        for attempt in range(3):
+            try:
+                vec = self._inner.embed_query(query)
+                self._cache[query] = vec
+                return vec
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(1.0 * (2**attempt))
+        raise RuntimeError("unreachable")
+
+
 def evaluate(
     session,
     papers: list[dict],
@@ -373,7 +411,9 @@ def evaluate(
     from app.retrieval.repo import ChunkRepository
 
     chunks = ChunkRepository(session)
-    adapter = build_embedding_adapter(api_key=api_key) if api_key else None
+    adapter = (
+        _CachingEmbedder(build_embedding_adapter(api_key=api_key)) if api_key else None
+    )
     rerank = build_rerank_adapter(api_key=api_key) if api_key else None
 
     records: dict[str, dict[str, list[dict]]] = {"per-paper": {}, "library": {}}
@@ -531,6 +571,40 @@ def render(results: dict) -> str:
     return "\n".join(lines)
 
 
+def load_existing(
+    session, papers: list[dict]
+) -> tuple[list[UUID], int, dict[UUID, list[str]]]:
+    from app.library.repo import PaperRecord
+    from app.retrieval.repo import ChunkRecord
+
+    hashes = {
+        hashlib.sha256(paper["id"].encode()).hexdigest(): paper["id"]
+        for paper in papers
+    }
+    rows = (
+        session.query(PaperRecord)
+        .filter(PaperRecord.file_hash.in_(list(hashes.keys())))
+        .all()
+    )
+    by_hash = {row.file_hash: row.id for row in rows}
+    paper_ids = [
+        by_hash[hashlib.sha256(paper["id"].encode()).hexdigest()] for paper in papers
+    ]
+    chunk_texts: dict[UUID, list[str]] = {}
+    chunk_count = 0
+    for pid in paper_ids:
+        crows = (
+            session.query(ChunkRecord.content)
+            .filter(ChunkRecord.paper_id == pid)
+            .order_by(ChunkRecord.chunk_index)
+            .all()
+        )
+        texts = [r[0] for r in crows]
+        chunk_texts[pid] = texts
+        chunk_count += len(texts)
+    return paper_ids, chunk_count, chunk_texts
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
@@ -541,6 +615,7 @@ def main() -> None:
     parser.add_argument(
         "--chunking", choices=("paragraph", "merged"), default="paragraph"
     )
+    parser.add_argument("--reuse-db", action="store_true")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
@@ -552,7 +627,6 @@ def main() -> None:
 
     from app.platform.database import SessionLocal, engine
 
-    truncate_all(engine)
     payload = json.loads(args.data.read_text(encoding="utf-8"))
     papers = payload["papers"]
 
@@ -562,12 +636,16 @@ def main() -> None:
     raw_out = out.with_name(out.stem + "_raw.json")
 
     with SessionLocal() as session:
-        _user_id, paper_ids, chunk_count, chunk_texts = seed(
-            session, papers, args.chunking
-        )
         api_key = settings.embedding_api_key
-        if api_key:
-            embed_chunks(session, paper_ids, api_key)
+        if args.reuse_db:
+            paper_ids, chunk_count, chunk_texts = load_existing(session, papers)
+        else:
+            truncate_all(engine)
+            _user_id, paper_ids, chunk_count, chunk_texts = seed(
+                session, papers, args.chunking
+            )
+            if api_key:
+                embed_chunks(session, paper_ids, api_key)
         print(
             f"seeded papers={len(papers)} chunks={chunk_count} "
             f"embedding={'on' if api_key else 'off'} "
