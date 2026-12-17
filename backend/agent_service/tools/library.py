@@ -43,6 +43,7 @@ def _prepare_search_result(
             snippet = item.get("snippet")
             if isinstance(snippet, str) and len(snippet) > snippet_cap:
                 item["snippet"] = snippet[:snippet_cap].rstrip() + "…"
+                item["truncated"] = True
         if len(json.dumps(payload, ensure_ascii=False)) <= max_chars:
             return payload
 
@@ -82,17 +83,20 @@ def build_library_tools(user_id: str, session_id: str) -> list[ToolBase]:
 
     async def search_papers(
         query: str,
-        limit: int = 8,
+        limit: int = 5,
         paper_ids: list[str] | None = None,
     ) -> dict | ToolChunk:
         """Search paper evidence in this session; returns registered citation IDs.
 
-        Pass `paper_ids` to focus on one or a few specific papers already in
-        this session (for example when the user mentions a paper or compares
+        Pass `paper_ids` to focus on one or a few specific papers once you know
+        the target paper (for example when the user names a paper or compares
         selected papers). The library is indexed with a multilingual embedding
         model, so query in the user's own language and keep technical terms as
         written. If status is degraded to keyword-only recall, prefer short
-        core technical terms and note that only the available channel ran.
+        core technical terms and note that only the available channel ran. If
+        2-3 focused queries still return no relevant evidence, stop repeating
+        broad searches and either inspect a page with `read_paper` or state
+        that the paper does not mention it.
         """
         payload: dict[str, object] = {
             "user_id": user_id,

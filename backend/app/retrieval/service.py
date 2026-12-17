@@ -454,7 +454,8 @@ class SearchService:
             vector_matches,
             k=self._rrf_k,
         )
-        fused = self._rerank(user_id, query, fused, reports)
+        if len(shared_paper_ids) > 1:
+            fused = self._rerank(user_id, query, fused, reports)
         effective_limit = min(limit, self._max_evidence)
         effective_max_per_paper = (
             max(self._max_evidence_per_paper, effective_limit)

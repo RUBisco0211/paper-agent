@@ -23,15 +23,25 @@ def master_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "credential_master_key", SecretStr("b" * 64))
 
 
-def _upload(client: TestClient, api_prefix: str, token: str, pdf: bytes) -> str:
+def _upload(
+    client: TestClient, api_prefix: str, token: str, pdf: bytes, name: str = "paper.pdf"
+) -> str:
+    before = {
+        item["id"]
+        for item in client.get(
+            f"{api_prefix}/papers", headers=auth_headers(token)
+        ).json()["items"]
+    }
     response = client.post(
         f"{api_prefix}/papers",
         headers=auth_headers(token),
-        files={"file": ("paper.pdf", pdf, "application/pdf")},
+        files={"file": (name, pdf, "application/pdf")},
     )
     assert response.status_code == 202, response.text
     items = client.get(f"{api_prefix}/papers", headers=auth_headers(token)).json()
-    return items["items"][0]["id"]
+    added = [item["id"] for item in items["items"] if item["id"] not in before]
+    assert len(added) == 1
+    return added[0]
 
 
 def _index_chunks_at(
@@ -129,12 +139,18 @@ def test_reranking_reorders_below_the_recall_limit(
 
     token = register_user(email="rerank@example.com")["access_token"]
     _save_key(client, api_prefix, token)
-    paper_id = _upload(client, api_prefix, token, make_pdf())
-    # Non-adjacent indices keep the three chunks from being merged into one.
+    paper_a = _upload(client, api_prefix, token, make_pdf(1), "a.pdf")
+    paper_b = _upload(client, api_prefix, token, make_pdf(2), "b.pdf")
+    # Non-adjacent indices keep the chunks from being merged into one.
     _index_chunks_at(
         db_session,
-        user_paper_id=paper_id,
-        entries=[(0, "alpha attention"), (2, "beta attention"), (4, "gamma attention")],
+        user_paper_id=paper_a,
+        entries=[(0, "alpha attention"), (2, "beta attention")],
+    )
+    _index_chunks_at(
+        db_session,
+        user_paper_id=paper_b,
+        entries=[(0, "gamma attention")],
     )
 
     response = client.post(
@@ -168,11 +184,17 @@ def test_a_failing_reranker_keeps_fused_order_and_degrades(
 
     token = register_user(email="rerank-down@example.com")["access_token"]
     _save_key(client, api_prefix, token)
-    paper_id = _upload(client, api_prefix, token, make_pdf())
+    paper_a = _upload(client, api_prefix, token, make_pdf(1), "a.pdf")
+    paper_b = _upload(client, api_prefix, token, make_pdf(2), "b.pdf")
     _index_chunks_at(
         db_session,
-        user_paper_id=paper_id,
-        entries=[(0, "alpha attention"), (2, "beta attention")],
+        user_paper_id=paper_a,
+        entries=[(0, "alpha attention")],
+    )
+    _index_chunks_at(
+        db_session,
+        user_paper_id=paper_b,
+        entries=[(0, "beta attention")],
     )
 
     response = client.post(
@@ -242,4 +264,38 @@ def test_reranker_is_skipped_when_recall_returns_no_candidates(
 
     assert response.status_code == 200, response.text
     assert response.json()["evidence"] == []
+    assert stub.calls == []
+
+
+def test_reranker_is_skipped_when_scope_contains_a_single_paper(
+    client: TestClient,
+    api_prefix: str,
+    register_user,
+    make_pdf,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    completed_imports,
+) -> None:
+    stub = StubRerank({"alpha attention": 0.1, "beta attention": 0.9})
+    _wire(client, monkeypatch, stub)
+
+    token = register_user(email="rerank-single@example.com")["access_token"]
+    _save_key(client, api_prefix, token)
+    paper_id = _upload(client, api_prefix, token, make_pdf(1))
+    _index_chunks_at(
+        db_session,
+        user_paper_id=paper_id,
+        entries=[(0, "alpha attention"), (2, "beta attention")],
+    )
+
+    response = client.post(
+        f"{api_prefix}/search",
+        headers=auth_headers(token),
+        json={"query": "attention", "scope": "library"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "rerank" not in body["channels"]
+    assert len(body["evidence"]) == 2
     assert stub.calls == []

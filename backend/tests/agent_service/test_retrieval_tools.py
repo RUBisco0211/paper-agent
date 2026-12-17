@@ -20,6 +20,7 @@ def test_agent_tools_expose_project_capabilities_when_built() -> None:
         "web_extract_excerpt",
         "discover_papers",
         "call_subagent",
+        "render_ui",
         "import_selected_papers",
         "ask_user",
         "create_scheduled_task",
@@ -112,3 +113,41 @@ def test_search_papers_strips_chunk_ids_and_caps_serialized_payload_when_evidenc
     assert parsed["evidence"]
     assert all("chunk_ids" not in item for item in parsed["evidence"])
     assert all(item["citation_id"].startswith("cit_") for item in parsed["evidence"])
+    assert all(item.get("truncated") is True for item in parsed["evidence"])
+
+
+def test_search_papers_defaults_limit_to_five_and_omits_truncated_flag_when_under_cap(
+    monkeypatch,
+) -> None:
+    import json
+
+    captured: dict = {}
+
+    async def fake_request(method: str, path: str, **kwargs) -> dict:
+        captured["json"] = kwargs.get("json")
+        return {
+            "scope": "library",
+            "status": "ok",
+            "channels": {"keyword": {"status": "ok", "result_count": 1}},
+            "evidence": [
+                {
+                    "paper_id": str(uuid4()),
+                    "paper_title": "Short Paper",
+                    "chunk_ids": [str(uuid4())],
+                    "snippet": "Concise evidence paragraph.",
+                    "page_start": 1,
+                    "page_end": 1,
+                    "score": 0.8,
+                    "citation_id": "cit_000000000001",
+                }
+            ],
+        }
+
+    monkeypatch.setattr("agent_service.tools.library.business_request", fake_request)
+    tools = asyncio.run(build_agent_tools(str(uuid4()), "agent", str(uuid4())))
+    search_tool = next(tool for tool in tools if tool.name == "search_papers")
+
+    chunk = asyncio.run(search_tool.call(query="attention"))
+    assert captured["json"]["limit"] == 5
+    parsed = json.loads(chunk.content[0].text)
+    assert "truncated" not in parsed["evidence"][0]

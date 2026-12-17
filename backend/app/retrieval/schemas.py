@@ -153,7 +153,7 @@ class BoundSearchRequest(BaseModel):
     user_id: UUID
     session_id: UUID
     query: str = Field(min_length=1, max_length=500)
-    limit: int = Field(default=8, ge=1, le=20)
+    limit: int = Field(default=5, ge=1, le=20)
     paper_ids: list[UUID] | None = Field(default=None, max_length=50)
 
 

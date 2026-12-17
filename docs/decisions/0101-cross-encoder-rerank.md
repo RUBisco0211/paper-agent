@@ -13,6 +13,7 @@
 - 默认关闭（`rerank_enabled=false`）。未配 key、超时、限流或响应非法时保留 RRF 原序，`rerank` 通道标 `unavailable`、整体 `degraded`，不抛错。
 - 重排只调整顺序并把相关性分数写回 `evidence.score`；不新增候选、不改内容、不改 citation 登记与回查。
 - 送重排的候选数由 `rerank_top_n`（默认 20）限制，超出部分保持融合顺序。
+- 仅在实际检索范围包含超过 1 篇论文（`len(shared_paper_ids) > 1`）时触发重排；单篇范围直接跳过重排，避免无增益延迟。
 
 ## REJECTED
 
