@@ -11,7 +11,9 @@ from uuid import uuid4
 from agentscope.agent import Agent, ReActConfig
 from agentscope.event import (
     ReplyStartEvent,
+    TextBlockDeltaEvent,
     TextBlockEndEvent,
+    TextBlockStartEvent,
     ToolCallEndEvent,
     ToolResultEndEvent,
 )
@@ -50,7 +52,7 @@ class Grant:
 
 
 continuing_turn = ContextVar("continuing_turn", default=False)
-_grant: ContextVar[Grant | None] = ContextVar("child_grant", default=None)
+current_grant: ContextVar[Grant | None] = ContextVar("child_grant", default=None)
 _call_id = ContextVar("child_call_id", default="")
 
 
@@ -69,33 +71,38 @@ def subagent_turn(
     allowed = (resume.preset,) if resume else tuple(presets)
     grant = (
         Grant(user_id, session_id, agent_id, turn_id, store, resume, allowed)
-        if allowed
+        if allowed or store is not None
         else None
     )
     continuing_token = continuing_turn.set(continuing)
-    token = _grant.set(grant)
+    token = current_grant.set(grant)
     try:
         yield
     finally:
-        _grant.reset(token)
+        current_grant.reset(token)
         continuing_turn.reset(continuing_token)
 
 
 class SubagentMiddleware(MiddlewareBase):
+    def __init__(self, resume_handlers=None):
+        self.resume_handlers = resume_handlers or {}
+
     async def on_model_call(self, agent, input_kwargs, next_handler):
-        grant = _grant.get()
+        grant = current_grant.get()
         if grant and grant.resume and not grant.dispatched and not grant.used:
             grant.dispatched = True
             child = grant.resume
+            if restore := self.resume_handlers.get(child.preset):
+                name, arguments = restore(child)
+            else:
+                name = "call_subagent"
+                arguments = {"preset": child.preset, "task": child.task}
             return ChatResponse(
                 content=[
                     ToolCallBlock(
                         id=uuid4().hex,
-                        name="call_subagent",
-                        input=json.dumps(
-                            {"preset": child.preset, "task": child.task},
-                            ensure_ascii=False,
-                        ),
+                        name=name,
+                        input=json.dumps(arguments, ensure_ascii=False),
                     )
                 ],
                 is_last=True,
@@ -162,7 +169,7 @@ def _history(messages: list[Msg], allowed: set[str]):
     return history, pending
 
 
-def _answer(msg):
+def final_answer(msg):
     # Exclude progress text preceding tool calls.
     parts = []
     for block in msg.content:
@@ -173,11 +180,20 @@ def _answer(msg):
     return "\n".join(parts).strip()
 
 
-async def _run(child: ChildSession, preset: Preset, model, user, parent, save):
+async def run_child(child: ChildSession, preset: Preset, model, user, parent, save):
     tools = preset.tools(user, parent, child.messages)
-    if any(not t.is_read_only or t.name == "call_subagent" for t in tools):
+    if any(
+        not t.is_read_only or t.name in ("call_subagent", "render_ui") for t in tools
+    ):
         raise ValueError("invalid_child_capabilities")
     history, pending = _history(child.messages, {t.name for t in tools})
+    if not tools:
+        # Tool-free delegates can restart from the last completed exchange.
+        history = [
+            m
+            for m in history
+            if m.role == "user" or m.finished_reason == ReplyFinishedReason.COMPLETED
+        ]
     agent = _ChildAgent(
         name=preset.name,
         model=model,
@@ -190,29 +206,83 @@ async def _run(child: ChildSession, preset: Preset, model, user, parent, save):
     )
     agent.state.session_id = child.id
     agent.state.context.extend(history)
+    stream_visible = child.preset in PRESETS
     reply = None
     async for event in agent.reply_stream(None):
         if isinstance(event, ReplyStartEvent):
             reply = AssistantMsg(name=event.name, id=event.reply_id, content=[])
             child.messages.append(reply)
+            if stream_visible:
+                child.publish()
         elif reply is not None:
             # Persist the visible conversation, never private reasoning or system hints.
             if event.type.startswith(("THINKING", "HINT")):
                 continue
             reply.append_event(event)
+            if stream_visible:
+                if isinstance(
+                    event, (TextBlockStartEvent, TextBlockDeltaEvent, TextBlockEndEvent)
+                ):
+                    child.publish(event)
+                elif isinstance(event, (ToolCallEndEvent, ToolResultEndEvent)):
+                    # Tool blocks must use the same public projection as history.
+                    child.publish()
             if isinstance(
                 event, (ToolCallEndEvent, ToolResultEndEvent, TextBlockEndEvent)
             ):
                 await save()
-    if (
-        not reply
-        or reply.finished_reason != ReplyFinishedReason.COMPLETED
-        or not _answer(reply)
-    ):
+    if not reply or reply.finished_reason != ReplyFinishedReason.COMPLETED:
         raise ValueError("missing_final_answer")
     if preset.complete and not preset.complete(child.messages):
         raise ValueError("incomplete_task")
-    return _answer(reply)
+    return final_answer(reply)
+
+
+async def execute_child(name, grant: Grant, child: ChildSession, timeout, execute):
+    """One checkpoint and cancellation lifecycle for all blocking delegates."""
+    if call_id := _call_id.get():
+        child.calls.append(call_id)
+
+    async def save():
+        if grant.store is not None:
+            await grant.store.save(
+                (grant.user_id, grant.agent_id, grant.session_id), child
+            )
+
+    async def save_failure(status: str):
+        child.finish(status)
+        try:
+            await save()
+        except Exception as exc:
+            # Preserve the outcome. DB errors may contain message payloads.
+            logger.warning(
+                "subagent_checkpoint_failed status=%s error_type=%s",
+                status,
+                type(exc).__name__,
+            )
+
+    try:
+        if child.status != "completed":
+            child.status = "running"
+        await save()
+        async with asyncio.timeout(timeout):
+            result = await execute(save)
+        child.finish("completed")
+        await save()
+        return result
+    except asyncio.CancelledError:
+        status = "completed" if child.status == "completed" else "interrupted"
+        await asyncio.shield(save_failure(status))
+        raise
+    except TimeoutError:
+        response = tool_error_chunk(
+            name, "agent_timeout", "子任务超时，请缩小任务范围后重试"
+        )
+    except Exception:
+        # Provider errors can include the request and credentials.
+        response = tool_error_chunk(name, "agent_unavailable", "子任务未完成，请重试")
+    await asyncio.shield(save_failure("failed"))
+    return response
 
 
 class CallSubagentTool(PaperReadTool):
@@ -225,7 +295,7 @@ class CallSubagentTool(PaperReadTool):
             preset: str, task: str, _agent_state: AgentState | None = None
         ) -> ToolChunk:
             """Delegate to an enabled preset and wait for its final answer."""
-            grant = _grant.get()
+            grant = current_grant.get()
             if (
                 not grant
                 or preset not in self.available
@@ -238,54 +308,20 @@ class CallSubagentTool(PaperReadTool):
                 )
             grant.used.add(preset)
             child = grant.resume or ChildSession(grant.turn_id, preset, task[:4000])
-            if call_id := _call_id.get():
-                child.calls.append(call_id)
+            spec = PRESETS[preset]
 
-            async def save():
-                if grant.store is not None:
-                    await grant.store.save((user_id, grant.agent_id, session_id), child)
-
-            async def save_failure(status: str):
-                child.finish(status)
-                try:
-                    await save()
-                except Exception as exc:
-                    # Preserve the outcome. DB errors may contain message payloads.
-                    logger.warning(
-                        "subagent_checkpoint_failed status=%s error_type=%s",
-                        status,
-                        type(exc).__name__,
-                    )
-
-            if child.status == "completed":
-                await save()
-                return ToolChunk(content=[TextBlock(text=_answer(child.messages[-1]))])
-            child.status = "running"
-            try:
-                await save()
-                spec = PRESETS[preset]
-                async with asyncio.timeout(spec.timeout):
-                    answer = await _run(
+            async def execute(save):
+                if child.status == "completed":
+                    answer = final_answer(child.messages[-1])
+                else:
+                    answer = await run_child(
                         child, spec, self.model, user_id, session_id, save
                     )
-            except asyncio.CancelledError:
-                await asyncio.shield(save_failure("interrupted"))
-                raise
-            except TimeoutError:
-                response = tool_error_chunk(
-                    self.name, "agent_timeout", "子任务超时，请缩小任务范围后重试"
-                )
-            except Exception:
-                # Provider errors can include the request and credentials.
-                response = tool_error_chunk(
-                    self.name, "agent_unavailable", "子任务未完成，请重试"
-                )
-            else:
-                child.finish("completed")
-                await asyncio.shield(save())
+                if not answer:
+                    raise ValueError("missing_final_answer")
                 return ToolChunk(content=[TextBlock(text=answer)])
-            await asyncio.shield(save_failure("failed"))
-            return response
+
+            return await execute_child(self.name, grant, child, spec.timeout, execute)
 
         super().__init__(
             call_subagent,
@@ -296,7 +332,7 @@ class CallSubagentTool(PaperReadTool):
 
     @property
     def available(self):
-        grant = _grant.get()
+        grant = current_grant.get()
         if not grant or (grant.user_id, grant.session_id) != (
             self.user_id,
             self.session_id,

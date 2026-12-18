@@ -40,6 +40,8 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
         auto_migrate=True,
     )
 
+    bus = InMemoryMessageBus()
+
     async def scoped_paper_tools(user_id: str, agent_id: str, session_id: str):
         policy = await business_request(
             "GET",
@@ -48,7 +50,11 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
             params={"user_id": user_id},
         )
         return await build_agent_tools(
-            user_id, agent_id, session_id, always_allow=policy
+            user_id,
+            agent_id,
+            session_id,
+            store=SubagentStore(storage, bus),
+            always_allow=policy,
         )
 
     # AgentScope requires a workspace binding. The stock local manager would
@@ -60,7 +66,7 @@ def create_agent_service_app(database_url: str, workspace_root: Path) -> FastAPI
     take_over_chat_route()
     app = create_app(
         storage=storage,
-        message_bus=InMemoryMessageBus(),
+        message_bus=bus,
         workspace_manager=NoCapabilityWorkspaceManager(str(workspace_root)),
         title="Paper Agent AgentScope Service",
         extra_agent_tools=scoped_paper_tools,

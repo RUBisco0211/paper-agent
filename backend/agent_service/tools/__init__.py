@@ -7,10 +7,14 @@ from agentscope.tool import ToolBase
 from .discovery import build_discovery_tools
 from .library import build_library_tools
 from .questions import build_question_tool
+from .render_ui import RenderUITool
 from .schedules import build_schedule_tool
 from .scope import prepare_schedule_scope
 from .subagent import CallSubagentTool
 from .web import build_web_tools
+
+# Dedicated delegates publish only the validated answer, not their work in progress.
+RESULT_ONLY_PRESETS = frozenset({RenderUITool.preset})
 
 
 async def build_agent_tools(
@@ -18,6 +22,7 @@ async def build_agent_tools(
     agent_id: str,
     session_id: str,
     *,
+    store=None,
     always_allow: dict[str, bool] | None = None,
 ) -> list[ToolBase]:
     UUID(user_id)
@@ -31,7 +36,8 @@ async def build_agent_tools(
             session_id,
             always_allow_import=policy.get("import_selected_papers", False),
         ),
-        CallSubagentTool(user_id,session_id),
+        CallSubagentTool(user_id, session_id),
+        RenderUITool(user_id, agent_id, session_id, store),
         build_question_tool(),
         build_schedule_tool(
             user_id,

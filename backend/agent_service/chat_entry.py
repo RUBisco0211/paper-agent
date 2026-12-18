@@ -28,6 +28,7 @@ from agentscope.app.message_bus import MessageBus
 from agentscope.app.storage import StorageBase
 from agentscope.message import Base64Source, DataBlock, TextBlock, UserMsg
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import Field
 
 from .paper_agent import model_supports_images
@@ -89,6 +90,22 @@ async def list_subagents(
     return await SubagentStore(storage).list_for_parent((user_id, agent_id, session_id))
 
 
+@router.get("/{session_id}/subagents/{child_id}/stream")
+async def stream_subagent(
+    session_id: str, child_id: str, agent_id: str, user_id: UserId, storage: StorageDep
+):
+    child = await SubagentStore(storage).for_stream(
+        (user_id, agent_id, session_id), child_id
+    )
+    if child is None:
+        raise HTTPException(404, "session_not_found")
+    return StreamingResponse(
+        child.stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.post("/", response_model=ChatTriggerResponse)
 async def chat(
     request: ChatEntryRequest,
@@ -99,7 +116,7 @@ async def chat(
     message_bus: MessageBusDep,
     access: AccessDep,
 ) -> ChatTriggerResponse:
-    store = SubagentStore(storage)
+    store = SubagentStore(storage, message_bus)
     if any(key not in PRESETS for key in request.subagent_presets):
         raise HTTPException(422, "请选择可用的预设")
     if request.continue_from:

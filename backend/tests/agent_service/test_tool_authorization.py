@@ -31,6 +31,7 @@ def test_paper_agent_exposes_all_approved_tools_without_a_reset_tool():
         "web_extract_excerpt",
         "discover_papers",
         "call_subagent",
+        "render_ui",
         "import_selected_papers",
         "ask_user",
         "create_scheduled_task",

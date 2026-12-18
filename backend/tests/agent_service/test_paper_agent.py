@@ -37,6 +37,7 @@ def test_paper_agent_exposes_bound_read_tools_when_defaults_exist() -> None:
         "web_extract_excerpt",
         "discover_papers",
         "call_subagent",
+        "render_ui",
         "import_selected_papers",
         "ask_user",
         "create_scheduled_task",
