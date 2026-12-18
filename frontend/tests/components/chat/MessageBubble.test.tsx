@@ -5,6 +5,7 @@ import { ReplyFinishedReason } from "@agentscope-ai/agentscope/event"
 import { expect, it, vi } from "vitest"
 
 import i18n from "@/i18n"
+import { OpenSubagentContext } from "@/components/chat/toolRenderers/SubagentRenderer"
 import { MessageBubble } from "@/components/chat/MessageBubble"
 import { messageQuoteKey } from "@/components/chat/quoteReferences"
 
@@ -130,4 +131,63 @@ it("shows the delegated answer without a discovery card when a non-literature pr
   expect(screen.getByText("调用子 Agent")).toBeTruthy()
   expect(screen.getByText("修订完成")).toBeTruthy()
   expect(screen.queryByText(/文献/)).toBeNull()
+})
+
+it("shows one themed tooltip when focusing the copy button", async () => {
+  render(<MessageBubble message={{ id: "copy", role: "user", content: [{ type: "text", text: "Hello" }], created_at: "2026-10-06T00:00:00Z" } as unknown as Msg} />)
+  const copy = screen.getByRole("button", { name: "复制消息" })
+  expect(copy.hasAttribute("title")).toBe(false)
+  fireEvent.focus(copy)
+  expect((await screen.findByRole("tooltip")).textContent).toBe("复制消息")
+})
+
+it("replays a completed visual inline with registered evidence only when streaming finishes", () => {
+  const input = {
+    columns: [{ key: "year", label: "年份" }],
+    rows: [
+      { values: {year: 2025}, citations: {year: "cit_abcdef012345"} },
+      { values: {year: 2026}, citations: {year: "cit_123456789abc"} },
+    ],
+  }
+  const call = { type: "tool_call", id: "draw", name: "render_ui", input: JSON.stringify({task:"年份对比", input}) }
+  const result = { type: "tool_result", id: "draw", name: "render_ui", state: "success", output:"图表已展示",
+    metadata: { ui: { version: 1, spec: {root:"v", elements:{v:{type:"ComparisonTable",props:{columns:["year"]}}}} } } }
+  const bubble = (content: unknown[]) => <MessageBubble registeredCitations={new Set(["cit_abcdef012345"])}
+    message={{ id:"a", role:"assistant", content } as unknown as Msg} />
+  const {rerender} = render(bubble([call]))
+  expect(screen.getByText("正在生成图表")).toBeTruthy()
+  rerender(bubble([call,result]))
+  expect(screen.getByRole("table").textContent).toContain("2026")
+  expect(screen.getAllByRole("button", { name:"来源" })).toHaveLength(1)
+  expect(document.body.textContent).not.toMatch(/ComparisonTable|render_ui|cit_/)
+  rerender(bubble([call, {...result, state:"interrupted"}]))
+  expect(screen.queryByRole("table")).toBeNull()
+  expect(screen.getByText("已停止")).toBeTruthy()
+})
+
+it("stops showing chart progress when the reply ends before the tool result", () => {
+  const message = {
+    id:"stopped",role:"assistant",content:[{type:"tool_call", name:"render_ui", id:"chart", input:"{}"}],
+    created_at:"2026-12-12T00:00:00Z",finished_at:"2026-12-12T00:00:02Z",
+    finished_reason:ReplyFinishedReason.INTERRUPTED,
+  } as unknown as Msg
+  render(<MessageBubble message={message} />)
+  expect(screen.queryByText("正在生成图表")).toBeNull()
+})
+
+it("opens the matching designer task when two saved charts have the same title", () => {
+  const open = vi.fn()
+  const input = { columns: [{ key: "x", label: "年份" }], rows: [{ values: { x: 2026 } }] }
+  const spec = { root: "v", elements: { v: { type: "ComparisonTable", props: { columns: ["x"] } } } }
+  const content = ["first", "resumed"].flatMap(id => [
+    { type: "tool_call", name: "render_ui", id, input: JSON.stringify({ task: "年份", input }) },
+    { type: "tool_result", name: "render_ui", id, state: "success", metadata: { ui: { version: 1, spec } } },
+  ])
+  render(<OpenSubagentContext.Provider value={open}>
+    <MessageBubble message={{ role: "assistant", content, finished_at: "2026-12-13T01:00:00Z" } as unknown as Msg} />
+  </OpenSubagentContext.Provider>)
+  const buttons = screen.getAllByRole("button", { name: "查看子任务" })
+  fireEvent.click(buttons[1])
+  expect(open).toHaveBeenCalledWith("resumed")
+  expect(screen.queryByRole("dialog")).toBeNull()
 })

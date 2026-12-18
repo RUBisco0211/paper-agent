@@ -179,13 +179,13 @@ export function PdfViewer({
 
   return <div className={className ?? "flex h-full w-full min-h-0 flex-col"}>
     <div className="flex h-12 shrink-0 items-center justify-center gap-2 border-b px-2">
-      <Button aria-label="上一页" title="上一页" variant="ghost" size="icon" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}><ChevronLeft /></Button>
+      <Button aria-label="上一页" tooltip="上一页" variant="ghost" size="icon" disabled={currentPage <= 1} onClick={() => goToPage(currentPage - 1)}><ChevronLeft /></Button>
       <span className="min-w-16 text-center text-xs tabular-nums">{currentPage} / {document.numPages}</span>
-      <Button aria-label="下一页" title="下一页" variant="ghost" size="icon" disabled={currentPage >= document.numPages} onClick={() => goToPage(currentPage + 1)}><ChevronRight /></Button>
+      <Button aria-label="下一页" tooltip="下一页" variant="ghost" size="icon" disabled={currentPage >= document.numPages} onClick={() => goToPage(currentPage + 1)}><ChevronRight /></Button>
       <span className="bg-border mx-1 h-5 w-px" />
-      <Button aria-label="缩小" title="缩小（Ctrl/⌘ + 滚轮）" variant="ghost" size="icon" disabled={scale <= 0.5} onClick={() => setScale((value) => Math.max(0.5, value - 0.25))}><Minus /></Button>
+      <Button aria-label="缩小" tooltip="缩小（Ctrl/⌘ + 滚轮）" variant="ghost" size="icon" disabled={scale <= 0.5} onClick={() => setScale((value) => Math.max(0.5, value - 0.25))}><Minus /></Button>
       <span className="min-w-9 text-center text-xs tabular-nums">{Math.round(scale * 100)}%</span>
-      <Button aria-label="放大" title="放大（Ctrl/⌘ + 滚轮）" variant="ghost" size="icon" disabled={scale >= 3} onClick={() => setScale((value) => Math.min(3, value + 0.25))}><Plus /></Button>
+      <Button aria-label="放大" tooltip="放大（Ctrl/⌘ + 滚轮）" variant="ghost" size="icon" disabled={scale >= 3} onClick={() => setScale((value) => Math.min(3, value + 0.25))}><Plus /></Button>
     </div>
     <div ref={scrollRef} role="region" aria-label="PDF 页面" tabIndex={0} onScroll={trackScroll} onKeyDown={handleKeyDown} onContextMenu={showTextMenu} onClick={clearTargetFromBlank} className="bg-muted/30 min-h-0 flex-1 overflow-auto p-3">
       <div className="flex min-w-full w-max flex-col items-center gap-4">

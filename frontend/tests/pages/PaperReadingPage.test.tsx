@@ -276,6 +276,9 @@ it("disables the markdown view when the paper has no parsed full text", async ()
   </QueryClientProvider>)
   const toggle = await screen.findByRole("button", { name: "切换到 Markdown 全文" })
   expect((toggle as HTMLButtonElement).disabled).toBe(true)
+  expect(toggle.hasAttribute("title")).toBe(false)
+  await userEvent.setup().hover(toggle.parentElement!)
+  expect((await screen.findByRole("tooltip")).textContent).toBe("暂无全文")
 })
 
 it("captions every block type tab with its number of blocks", async () => {

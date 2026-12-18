@@ -5,21 +5,27 @@ import { Tooltip as TooltipPrimitive } from 'radix-ui';
 
 import { cn } from '@/lib/utils';
 
+const HasTooltipProvider = React.createContext(false);
+
 function TooltipProvider({
 	delayDuration = 0,
 	...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
 	return (
-		<TooltipPrimitive.Provider
-			data-slot="tooltip-provider"
-			delayDuration={delayDuration}
-			{...props}
-		/>
+		<HasTooltipProvider.Provider value={true}>
+			<TooltipPrimitive.Provider
+				data-slot="tooltip-provider"
+				delayDuration={delayDuration}
+				{...props}
+			/>
+		</HasTooltipProvider.Provider>
 	);
 }
 
 function Tooltip({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-	return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+	const provided = React.useContext(HasTooltipProvider);
+	const root = <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
+	return provided ? root : <TooltipProvider>{root}</TooltipProvider>;
 }
 
 function TooltipTrigger({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
@@ -50,4 +56,26 @@ function TooltipContent({
 	);
 }
 
-export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };
+// Measure on demand so a resized panel uses its current line clamp and width.
+function TruncatedText({ children, fullText = children, ...props }: Omit<React.ComponentPropsWithoutRef<'span'>, 'title' | 'children'> & {
+	children: string;
+	fullText?: string;
+}) {
+	const label = React.useRef<HTMLSpanElement>(null);
+	const [open, setOpen] = React.useState(false);
+	function handleOpenChange(next: boolean) {
+		const el = label.current;
+		setOpen(next && !!el && (fullText !== children ||
+			el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight));
+	}
+	return (
+		<Tooltip open={open} onOpenChange={handleOpenChange}>
+			<TooltipTrigger asChild>
+				<span ref={label} {...props}>{children}</span>
+			</TooltipTrigger>
+			<TooltipContent className="wrap-anywhere">{fullText}</TooltipContent>
+		</Tooltip>
+	);
+}
+
+export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TruncatedText };

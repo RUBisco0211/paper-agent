@@ -16,7 +16,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 
 import { sessionApi, takeFreshlyCreated } from '@/lib/api/agentscope';
 import { chatApi } from '@/lib/api/agentscope';
-import { ApiError } from '@/lib/api/agentscope/client';
+import { isTerminalSessionError, waitForReconnect } from '@/lib/api/agentscope/stream';
 import { useAudioManager } from '@/components/providers/AudioProvider';
 import { normalizePdfQuoteRects } from '@/components/chat/quoteReferences';
 import { mentionMetadata, mentionPlaceholders, mentionRequest, type MentionCandidate } from '@/lib/mentions';
@@ -84,25 +84,6 @@ export type ReplyPhase = 'idle' | 'streaming' | 'interrupting';
 
 /** Safety fallback: force phase back to idle if REPLY_END is not seen. */
 const INTERRUPT_TIMEOUT_MS = 10_000;
-const RECONNECT_DELAY_MS = 1000;
-
-function waitForReconnect(signal: AbortSignal): Promise<void> {
-	if (signal.aborted) return Promise.resolve();
-	return new Promise((resolve) => {
-		const finish = () => {
-			clearTimeout(timer);
-			signal.removeEventListener('abort', finish);
-			resolve();
-		};
-		const timer = setTimeout(finish, RECONNECT_DELAY_MS);
-		signal.addEventListener('abort', finish, { once: true });
-	});
-}
-
-function isTerminalSessionError(error: unknown): boolean {
-	return error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status);
-}
-
 /**
  * Manages messages for a single ``(agentId, sessionId)`` pair.
  *
@@ -145,6 +126,7 @@ export function useMessages(
 		 * refetch the session list so the team sidebar updates.
 		 */
 		onTeamUpdated?: () => void;
+		onSubagentsChanged?: () => void;
 		/**
 		 * Called when a ``CUSTOM`` event with ``name="state_updated"``
 		 * arrives — agent state (tasks / permission) changed during a
@@ -203,7 +185,9 @@ export function useMessages(
 			// reply content — route them to callbacks and skip appendEvent.
 			if (event.type === EventType.CUSTOM) {
 				const custom = event as CustomEvent;
-				if (custom.name === 'team_updated') {
+				if (custom.name === 'subagents_changed') {
+					optionsRef.current?.onSubagentsChanged?.();
+				} else if (custom.name === 'team_updated') {
 					optionsRef.current?.onTeamUpdated?.();
 				} else if (custom.name === 'state_updated' && custom.value) {
 					optionsRef.current?.onStateUpdated?.(custom.value as Record<string, unknown>);
@@ -337,6 +321,9 @@ export function useMessages(
 						sessionId,
 						agentId,
 						controller.signal,
+						// Lifecycle notifications are live-only. Reconcile once
+						// after subscribing, including on a reconnect.
+						() => { if (!cancelled) optionsRef.current?.onSubagentsChanged?.(); },
 					)) {
 						if (cancelled) break;
 						processEvent(event);

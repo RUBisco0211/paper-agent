@@ -54,7 +54,7 @@ export function QuoteBadge({ reference, onOpen, onRemove, onEdit }: {
             </HoverCardPrimitive.Content>
           </HoverCardPrimitive.Portal>
         </HoverCardPrimitive.Root>
-        {onRemove && <Button type="button" variant="ghost" size="icon-xs" aria-label="移除引用" title="移除引用" onClick={onRemove}><X /></Button>}
+        {onRemove && <Button type="button" variant="ghost" size="icon-xs" aria-label="移除引用" tooltip="移除引用" onClick={onRemove}><X /></Button>}
       </Badge>
     </PopoverAnchor>
     {onEdit && <PopoverContent align="start" side="top" className="w-(--quote-preview-width) max-w-[calc(100vw-2rem)]">

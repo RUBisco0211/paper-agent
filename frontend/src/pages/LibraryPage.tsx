@@ -460,10 +460,7 @@ function AddToProjectDialog({
         <DialogHeader className="min-w-0">
           <DialogTitle>加入项目</DialogTitle>
           <DialogDescription>选择要把这条文献放进哪个项目。</DialogDescription>
-          <p
-            className="w-full min-w-0 font-medium break-words"
-            title={entry.title ?? undefined}
-          >
+          <p className="w-full min-w-0 font-medium break-words">
             {entry.title ?? "未命名条目"}
           </p>
         </DialogHeader>

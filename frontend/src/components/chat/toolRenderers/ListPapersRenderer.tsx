@@ -1,6 +1,7 @@
 import { FileText } from "lucide-react"
 
 import { usePaperOpen } from "@/components/chat/CitationProvider"
+import { TruncatedText } from "@/components/ui/Tooltip"
 import { getResultText } from "@/components/chat/toolRenderers/shared"
 import type { ToolCallWithResult, ToolRenderer } from "@/components/chat/toolRenderers/types"
 import type { ToolListedPaper } from "@/types/chat"
@@ -43,20 +44,17 @@ function PaperCard({
     <>
       <span className="flex items-start gap-2">
         <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span className="line-clamp-2 font-medium break-words" title={title}>
+        <TruncatedText className="line-clamp-2 font-medium break-words">
           {title}
-        </span>
+        </TruncatedText>
       </span>
       {authors && (
-        <span
-          className="mt-1 line-clamp-1 block break-words text-muted-foreground"
-          title={authors}
-        >
+        <TruncatedText className="mt-1 line-clamp-1 break-words text-muted-foreground">
           {authors}
-        </span>
+        </TruncatedText>
       )}
       <span className="mt-2 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-        {meta && <span title={meta}>{meta}</span>}
+        {meta && <span>{meta}</span>}
         <span>{state}</span>
       </span>
     </>

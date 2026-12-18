@@ -420,6 +420,7 @@ function summarizeToolGroup(calls: ToolCallWithResult[], t: TFunction) {
 
 interface MessageBubbleProps {
 	message: Msg;
+	children?: ReactNode;
 	onQuote?: (reference: QuoteReference) => boolean | void;
 	onOpenReference?: (reference: QuoteReference) => void;
 	annotations?: MessageQuote[];
@@ -451,7 +452,7 @@ interface MessageBubbleProps {
  * When `content` is empty and the message is still running, the bubble
  * body is omitted entirely so only the bottom status row renders.
  */
-export function MessageBubble({ message, onQuote, onOpenReference, annotations, activeAnnotationKey, registeredCitations }: MessageBubbleProps) {
+export function MessageBubble({ message, children, onQuote, onOpenReference, annotations, activeAnnotationKey, registeredCitations }: MessageBubbleProps) {
 	const isUser = message.role === 'user';
 	const references = isUser ? readQuoteReferences(message.metadata) : [];
 	const mentions = isUser ? readMessageMentions(message.metadata) : [];
@@ -607,11 +608,13 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 	return (
 		<Message align={isUser ? 'end' : 'start'} data-role={message.role}>
 			<MessageContent>
+				{children}
 				{blocks
 					.filter((block) => block.type !== 'data')
 					.map((block, index) => (
-						<Bubble key={index} variant={isUser ? 'muted' : 'ghost'}>
-							<BubbleContent>
+						<Bubble key={index} variant={isUser ? 'muted' : 'ghost'}
+								className="has-[[data-slot=research-view]]:w-full">
+							<BubbleContent className="has-[[data-slot=research-view]]:w-full">
 								{isUser && index === 0 && references.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">{references.map((reference, referenceIndex) =>
 									<QuoteBadge key={referenceIndex} reference={reference} onOpen={() => onOpenReference?.(reference)} />
 								)}</div>}
@@ -619,7 +622,7 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 									<ContextMenuPrimitive.Trigger asChild>
 										<div data-quote-block-index={message.content.findIndex((item) => item.id === ('id' in block ? block.id : undefined))}
 											ref={(node) => { const blockIndex = message.content.findIndex((item) => item.id === ('id' in block ? block.id : undefined)); if (blockIndex >= 0) { if (node) textRoots.current.set(blockIndex, node); else textRoots.current.delete(blockIndex) } }}
-											onContextMenu={(event) => captureSelection(event.currentTarget, block)}><MessageBlock block={block} /></div>
+											onContextMenu={(event) => captureSelection(event.currentTarget, block)}><MessageBlock block={block} registeredCitations={registeredCitations} finished={!isRunning} /></div>
 									</ContextMenuPrimitive.Trigger>
 									<ContextMenuPrimitive.Portal><ContextMenuPrimitive.Content onCloseAutoFocus={(event) => { if (editorHost) { event.preventDefault(); commentInputRef.current?.focus() } }} className="floating-surface z-50 min-w-(--menu-min-width) p-(--menu-padding)">
 										<ContextMenuPrimitive.Item disabled={!selection || block.type !== 'text'} onSelect={beginQuote} className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-hidden focus:bg-accent data-disabled:opacity-50"><MessageSquareText className="size-4" />评论</ContextMenuPrimitive.Item>
@@ -636,8 +639,8 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 				{selection && editorHost && createPortal(
 					<div className="mt-1 flex w-full min-w-0 items-center gap-1 border-l-2 border-(--message-quote-accent) bg-(--message-quote-fill) px-2 py-1">
 						<Input ref={commentInputRef} aria-label="引用评论" autoFocus maxLength={2000} className="h-8 min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0" value={quoteComment} onChange={(event) => setQuoteComment(event.target.value)} placeholder="添加评论…" onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); addQuote() } else if (event.key === 'Escape') cancelQuote() }} />
-						<Button type="button" variant="ghost" size="icon-xs" aria-label="取消引用" title="取消引用" onClick={cancelQuote}><X /></Button>
-						<Button type="button" variant="ghost" size="icon-xs" aria-label="加入提问" title="加入提问" onClick={addQuote}><Check /></Button>
+						<Button type="button" variant="ghost" size="icon-xs" aria-label="取消引用" tooltip="取消引用" onClick={cancelQuote}><X /></Button>
+						<Button type="button" variant="ghost" size="icon-xs" aria-label="加入提问" tooltip="加入提问" onClick={addQuote}><Check /></Button>
 					</div>, editorHost,
 				)}
 				{annotationHosts.map(({ host, reference }, index) => createPortal(
@@ -703,17 +706,17 @@ export function MessageBubble({ message, onQuote, onOpenReference, annotations, 
 						)}
 						{messageText && (isUser || !isRunning) && (
 							<div className="mr-1 flex items-center gap-0.5">
-								<Button variant="ghost" size="icon-xs" aria-label="复制消息" title="复制消息" onClick={() => void copyMessage()}>
+								<Button variant="ghost" size="icon-xs" aria-label="复制消息" tooltip="复制消息" onClick={() => void copyMessage()}>
 									<Copy />
 								</Button>
 								{!isUser && (
-									<Button variant="ghost" size="icon-xs" aria-label="导出 Markdown" title="导出 Markdown" onClick={exportMarkdown}>
+									<Button variant="ghost" size="icon-xs" aria-label="导出 Markdown" tooltip="导出 Markdown" onClick={exportMarkdown}>
 										<Download />
 									</Button>
 								)}
 							</div>
 						)}
-						{messageText && (isUser || !isRunning) && (
+						{(messageText || children) && (isUser || !isRunning) && (
 							<MessageTime
 								timestamp={isUser ? message.created_at : message.finished_at}
 								label={isUser ? '发送于' : '完成于'}
@@ -781,9 +784,11 @@ function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 
 interface MessageBlockProps {
 	block: ExtendedContentBlock;
+	finished?: boolean;
+	registeredCitations?: ReadonlySet<string>;
 }
 
-export function MessageBlock({ block, ...props }: MessageBlockProps) {
+export function MessageBlock({ block, registeredCitations, finished, ...props }: MessageBlockProps) {
 	const { t } = useTranslation();
 
 	switch (block.type) {
@@ -916,7 +921,7 @@ export function MessageBlock({ block, ...props }: MessageBlockProps) {
 		}
 		case 'tool_call_group': {
 			if (block.calls.length === 1 && isStandalone(block.calls[0].call.name)) {
-				return renderToolCall(block.calls[0], t);
+				return renderToolCall(block.calls[0], t, registeredCitations, finished);
 			}
 			const { title, insertions, deletions } = summarizeToolGroup(block.calls, t);
 			const allFinished = block.calls.some((c) => !c.result || c.result.state === 'running');

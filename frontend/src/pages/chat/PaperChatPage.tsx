@@ -19,6 +19,8 @@ import type { ImportApprovalPreview } from "@/types/business"
 import { messageQuoteKey, readQuoteReferences } from "@/components/chat/quoteReferences"
 import { restoreRenderedSelection } from "@/components/chat/renderedSelection"
 import { AskUserQuestionnaire } from "@/components/chat/AskUserQuestionnaire"
+import { OpenSubagentContext } from "@/components/chat/toolRenderers/SubagentRenderer"
+import { ScheduledSubagents } from "@/components/chat/ScheduledSubagents"
 import { CitationProvider } from "@/components/chat/CitationProvider"
 import { CitationDetailDialog, type CitationBlock } from "@/components/chat/CitationDetailDialog"
 import { ContextUsageWidget } from "@/components/chat/ContextUsageWidget"
@@ -107,6 +109,8 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
+  const openChild = useContext(OpenSubagentContext)
+  const [scheduledChild, setScheduledChild] = useState<string>()
   const [changingModel, setChangingModel] = useState(false)
   const [modelError, setModelError] = useState("")
   const [reviewOpen, setReviewOpen] = useState(false)
@@ -144,13 +148,21 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
   useEffect(() => quoteBridge?.register(sessionId, addPendingQuote), [quoteBridge, sessionId, addPendingQuote])
   useEffect(() => { setPendingQuotes([]); setMentions([]) }, [sessionId])
   useEffect(() => {
+    setScheduledChild(undefined)
     setCitationDetail(null)
     // Invalidate responses still in flight for the session being left.
     citationRequestToken.current += 1
   }, [sessionId])
   const { open: leftOpen } = useChatSidebarVisibility()
   const { msgs, loading, phase, error, reconnecting, historyInterrupted, continueReply, send, interrupt, onUserConfirm, onExternalAnswer } =
-    useMessages(agentId || null, sessionId || null)
+    useMessages(agentId || null, sessionId || null, {
+      onSubagentsChanged: async () => {
+        const queryKey = ["subagents", agentId, sessionId]
+        // Invalidation alone can reuse an initial fetch from before the commit.
+        await queryClient.cancelQueries({ queryKey })
+        await queryClient.invalidateQueries({ queryKey })
+      },
+    })
   const registerReply = useOutletContext<ChatWorkspaceContext | null>()?.registerReply
   const replying = !loading && phase !== "idle"
   useEffect(() => {
@@ -414,6 +426,8 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
             <p className="text-xs text-muted-foreground">{scheduledScope ?? (binding?.scope === "project" ? project.data?.name ?? "项目" : "全局")}</p>
             </div>
           </div>
+          <ScheduledSubagents key={sessionId} agentId={agentId} sessionId={sessionId} replying={replying}
+            callId={scheduledChild} onDismiss={() => setScheduledChild(undefined)} />
         </header>}
         {/* 会话标题只属于中间这一栏：左栏与会话列表同一层，右栏有自己的顶栏。 */}
         {!scheduledRun && <header data-slot="app-toolbar" aria-label="会话标题" className={`flex h-(--app-toolbar-height) shrink-0 items-center border-b bg-background pr-5 ${leftOpen ? "pl-5" : "pl-12"}`}>
@@ -426,15 +440,17 @@ export function PaperChatPage({ scheduledRun, scheduledScope, scheduledProjectId
         {reconnecting && <p role="status" className="px-5 pt-2 text-sm text-muted-foreground">重连中…</p>}
         {historyInterrupted && <p role="status" className="px-5 pt-2 text-sm text-muted-foreground">上次回答已中断</p>}
         <div className="min-h-0 flex-1">
-          <MessageScrollerProvider autoScroll defaultScrollPosition="end">
-            <MessageScroller><MessageScrollerViewport className="no-scrollbar scrollbar-none! scrollbar-gutter-auto!"><MessageScrollerContent className="mx-auto max-w-(--chat-content-max-width) p-5">
-              {loading ? <p className="text-sm text-muted-foreground">加载中…</p> : msgs.length === 0 ? <p className="py-16 text-center text-xl">向文献提问</p> : msgs.map((message) => (
-                <MessageScrollerItem key={message.id} messageId={message.id}>
-                  <QuotedMessage message={message} annotations={messageAnnotations.get(message.id) ?? NO_ANNOTATIONS} activeAnnotationKey={activeAnnotationKey} onShowAnnotation={setActiveAnnotationKey} onHideAnnotation={() => setActiveAnnotationKey(null)} sessionId={sessionId} registeredCitations={knownCitations} onUserConfirm={onUserConfirm} onQuote={addPendingQuote} />
-                </MessageScrollerItem>
-              ))}
-            </MessageScrollerContent></MessageScrollerViewport><MessageNavigationRail messages={loading ? [] : msgs} /><ScrollerBridge onReady={rememberScroller} /></MessageScroller>
-          </MessageScrollerProvider>
+          <OpenSubagentContext.Provider value={scheduledRun ? setScheduledChild : openChild}>
+            <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+              <MessageScroller><MessageScrollerViewport className="no-scrollbar scrollbar-none! scrollbar-gutter-auto!"><MessageScrollerContent className="mx-auto max-w-(--chat-content-max-width) p-5">
+                {loading ? <p className="text-sm text-muted-foreground">加载中…</p> : msgs.length === 0 ? <p className="py-16 text-center text-xl">向文献提问</p> : msgs.map((message) => (
+                  <MessageScrollerItem key={message.id} messageId={message.id}>
+                    <QuotedMessage message={message} annotations={messageAnnotations.get(message.id) ?? NO_ANNOTATIONS} activeAnnotationKey={activeAnnotationKey} onShowAnnotation={setActiveAnnotationKey} onHideAnnotation={() => setActiveAnnotationKey(null)} sessionId={sessionId} registeredCitations={knownCitations} onUserConfirm={onUserConfirm} onQuote={addPendingQuote} />
+                  </MessageScrollerItem>
+                ))}
+              </MessageScrollerContent></MessageScrollerViewport><MessageNavigationRail messages={loading ? [] : msgs} /><ScrollerBridge onReady={rememberScroller} /></MessageScroller>
+            </MessageScrollerProvider>
+          </OpenSubagentContext.Provider>
         </div>
         {pendingQuestion && <div className="mx-auto w-full max-w-(--chat-content-max-width) px-4 pb-2">
           <AskUserQuestionnaire key={pendingQuestion.toolCall.id} toolCall={pendingQuestion.toolCall} onAnswer={(answers) => onExternalAnswer(pendingQuestion.toolCall, pendingQuestion.replyId, answers)} />

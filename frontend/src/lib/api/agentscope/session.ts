@@ -1,6 +1,6 @@
+import { streamEvents } from './stream';
 import { client } from './client';
 import type {
-	AgentEvent,
 	ContextUsageResponse,
 	CreateSessionRequest,
 	CreateSessionResponse,
@@ -108,42 +108,6 @@ export const sessionApi = {
 	 * @param signal - Optional abort signal to close the connection.
 	 * @returns An async generator yielding ``AgentEvent`` objects.
 	 */
-	streamEvents: async function* (
-		sessionId: string,
-		agentId: string,
-		signal?: AbortSignal,
-	): AsyncGenerator<AgentEvent> {
-		const res = await client.stream(`/sessions/${sessionId}/stream`, {
-			method: 'GET',
-			params: { agent_id: agentId },
-			signal,
-			silent: true,
-		});
-
-		const reader = res.body!.getReader();
-		const decoder = new TextDecoder();
-		let buffer = '';
-
-		try {
-			while (true) {
-				const { done, value } = await reader.read();
-				if (done) break;
-
-				buffer += decoder.decode(value, { stream: true });
-				const lines = buffer.split('\n');
-				buffer = lines.pop() ?? '';
-
-				for (const line of lines) {
-					if (line.startsWith('data: ')) {
-						const json = line.slice(6).trim();
-						if (json) yield JSON.parse(json) as AgentEvent;
-					}
-					// SSE comment frames (`:...\n`) are silently skipped
-					// (used for heartbeats).
-				}
-			}
-		} finally {
-			reader.releaseLock();
-		}
-	},
+	streamEvents: (sessionId: string, agentId: string, signal?: AbortSignal, onOpen?: () => void) =>
+		streamEvents(`/sessions/${sessionId}/stream`, agentId, signal, onOpen),
 };

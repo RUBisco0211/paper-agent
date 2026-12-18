@@ -46,7 +46,8 @@ describe("@ mentions", () => {
     const chip = box.querySelector(".composer-mention")
     expect(chip?.getAttribute("contenteditable")).toBe("false")
     expect(chip?.textContent).toBe("@Safe and Scalable Payloa…")
-    expect(chip?.getAttribute("title")).toBe("Safe and Scalable Payload Transport")
+    expect(chip?.hasAttribute("title")).toBe(false)
+    expect(chip?.getAttribute("aria-label")).toBe("Safe and Scalable Payload Transport")
   })
 
   it("reports the mentions of the message in document order", async () => {

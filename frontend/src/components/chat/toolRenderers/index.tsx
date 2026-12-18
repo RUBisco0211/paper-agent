@@ -2,6 +2,7 @@ import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import type { ReactNode } from 'react';
 
 import { ToolCallRow } from '@/components/chat/toolRenderers/shared';
+import { renderResearch } from './ResearchRenderer';
 import { SubagentRenderer } from './SubagentRenderer';
 import { BashRenderer } from './BashRenderer';
 import {
@@ -44,6 +45,7 @@ const renderers: Record<string, ToolRenderer> = {
 	search_semantic_scholar: SourceRenderer,
 	search_crossref: SourceRenderer,
 	call_subagent: SubagentRenderer,
+	render_ui: { standalone: true },
 	web_search: WebSearchRenderer,
 	web_fetch: WebFetchRenderer,
 	web_extract_excerpt: WebExcerptRenderer,
@@ -74,7 +76,8 @@ export function renderConfirmBody(call: ToolCallBlock, t: TFunction): ReactNode 
  * `ToolCallRow` owns the collapsible shell, state icon and chevron. Falls back
  * to the `Default*` implementations for tools without a dedicated renderer.
  */
-export function renderToolCall(pair: ToolCallWithResult, t: TFunction): ReactNode {
+export function renderToolCall(pair: ToolCallWithResult, t: TFunction, citations?: ReadonlySet<string>, finished?: boolean): ReactNode {
+	if (pair.call.name === 'render_ui') return renderResearch(pair, citations, finished);
 	const r = getRenderer(pair.call.name);
 	const header = r.renderHeader?.(pair, t) ?? defaultRenderHeader(pair, t);
 	const body = r.renderBody?.(pair, t) ?? defaultRenderBody(pair, t);

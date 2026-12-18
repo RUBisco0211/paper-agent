@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useContext, useEffect, useState } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   MemoryRouter,
   Route,
@@ -18,10 +18,13 @@ import {
   useChatSidebarVisibility,
 } from "@/components/providers/ChatSidebarProvider";
 import { ChatPage, type ChatWorkspaceContext } from "@/pages/chat/ChatPage";
+import { MessageBubble } from "@/components/chat/MessageBubble";
+import type { Msg } from "@agentscope-ai/agentscope/message";
 import { OpenSubagentContext } from "@/components/chat/toolRenderers/SubagentRenderer";
 
 const subagents = vi.hoisted(() => vi.fn().mockResolvedValue([]))
-vi.mock("@/lib/api/agentscope/chat", () => ({ chatApi: { subagents } }));
+const streamSubagent = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/api/agentscope/chat", () => ({ chatApi: { subagents, streamSubagent } }));
 vi.mock("@/components/providers/ApiProvider", () => ({ useApi: () => ({ api: {} }) }));
 vi.mock("@/lib/agentSessions", () => ({
   listBoundSessions: async () => [
@@ -66,6 +69,7 @@ function Path() {
   return <span data-testid="path">{useLocation().pathname}</span>;
 }
 function Navigation() {
+  const client = useQueryClient()
   const navigate = useNavigate();
   const openChild = useContext(OpenSubagentContext)
   const { registerReply } = useOutletContext<ChatWorkspaceContext>()
@@ -75,6 +79,7 @@ function Navigation() {
   }, [replying, registerReply])
   return (
     <div>
+      <button onClick={() => void client.invalidateQueries({queryKey:["subagents", "agent-1", "session-1"]})}>任务变更</button>
       <button onClick={() => setReplying(!replying)}>{replying ? "结束回答" : "开始回答"}</button>
       {openChild && <button onClick={() => openChild("call")}>查看子会话</button>}
       <button onClick={() => navigate("/chat/new")}>新会话</button>
@@ -102,7 +107,7 @@ function sessionPanel() {
   return screen.getByText("会话侧栏").parentElement!;
 }
 
-function renderChat(initialPath: string) {
+function renderChat(initialPath: string, content?: React.ReactNode) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[initialPath]}>
@@ -126,6 +131,7 @@ function renderChat(initialPath: string) {
                   <>
                     <Path />
                     会话页面
+                    {content}
                     <Navigation />
                   </>
                 }
@@ -209,7 +215,7 @@ it("keeps the literature panel mounted when switching to read-only child session
   expect(papers.closest("[hidden]")).toBeNull()
 })
 
-it("stops polling when the last running child finishes and its parent is idle", async () => {
+it("refreshes running tasks only when notified even if the parent is idle", async () => {
   subagents.mockClear()
   subagents.mockResolvedValueOnce([{ ...task, status: "running" }]).mockResolvedValueOnce([task])
   renderChat("/chat/agent-1/session-1")
@@ -217,7 +223,10 @@ it("stops polling when the last running child finishes and its parent is idle", 
   vi.useFakeTimers()
   try {
     fireEvent.click(open)
-    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(6100) })
+    expect(subagents).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText("任务变更"))
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(screen.getByText("已完成")).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(6000) })
     expect(subagents).toHaveBeenCalledTimes(2)
@@ -226,7 +235,7 @@ it("stops polling when the last running child finishes and its parent is idle", 
   }
 })
 
-it("finds new tasks and refreshes once more when the parent finishes between polls", async () => {
+it("finds new tasks on notification and refreshes once more when the parent finishes", async () => {
   subagents.mockClear()
   subagents.mockResolvedValueOnce([]).mockResolvedValueOnce([task])
     .mockResolvedValueOnce([task, { ...task, id: "second", task: "润色" }])
@@ -236,7 +245,10 @@ it("finds new tasks and refreshes once more when the parent finishes between pol
   vi.useFakeTimers()
   try {
     fireEvent.click(screen.getByText("开始回答"))
-    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(6100) })
+    expect(subagents).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByText("任务变更"))
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
     expect(screen.getByText(task.task)).toBeTruthy()
     fireEvent.click(screen.getByText("结束回答"))
     await act(async () => { await vi.advanceTimersByTimeAsync(100) })
@@ -246,4 +258,80 @@ it("finds new tasks and refreshes once more when the parent finishes between pol
   } finally {
     vi.useRealTimers()
   }
+})
+
+const data = {
+  columns: [{key:"step",label:"步数"}, {key:"loss",label:"损失"}],
+  rows: [{values:{step:1,loss:0.2}}, {values:{step:2,loss:0.1}}],
+}
+const layout = {root:"v", elements:{v:{type:"LineChart",props:{x:"step",y:"loss"}}}}
+const chartMessage = {
+  id:"m",role:"assistant",created_at:"2026-12-13T01:00:00Z",finished_at:"2026-12-13T01:00:02Z",
+  content:[
+    {type:"tool_call",id:"call",name:"render_ui",input:JSON.stringify({task:"训练损失",input:data})},
+    {type:"tool_result",id:"call",name:"render_ui",state:"success",metadata:{ui:{version:1,spec:layout}}},
+  ],
+} as unknown as Msg
+
+function ChartConversation() {
+  // The chat page reads the reply registration from the outlet on every tab change.
+  useOutletContext<ChatWorkspaceContext>()
+  return <MessageBubble message={chartMessage} />
+}
+
+it("keeps the inline chart and expanded data when the right sidebar changes tabs", async () => {
+  renderChat("/chat/agent-1/session-1", <ChartConversation />)
+  const tasks = await screen.findByRole("button", {name:"子任务"})
+  const chart = screen.getByRole("img", {name:/折线图/})
+  fireEvent.click(screen.getByText("数据"))
+  fireEvent.click(tasks)
+  await screen.findByText("暂无子任务")
+  fireEvent.click(screen.getByRole("button", {name:"文献"}))
+  expect(screen.getByRole("img", {name:/折线图/})).toBe(chart)
+  expect(screen.getByText("数据").closest("details")?.open).toBe(true)
+})
+
+it("keeps the selected child chart mounted when returning from the literature tab", async () => {
+  const designer = {
+    ...task, preset:"ui_designer", task:"训练损失",
+    messages:[
+      {id:"u",role:"user",content:[{type:"text",text:"训练损失"},{type:"text",text:JSON.stringify(data)}]},
+      {id:"a",role:"assistant",content:[{type:"text",text:JSON.stringify(layout)}],finished_at:"2026-12-13T01:00:02Z"},
+    ],
+  }
+  subagents.mockResolvedValueOnce([designer]).mockResolvedValueOnce([designer])
+  renderChat("/chat/agent-1/session-1")
+  fireEvent.click(await screen.findByRole("button",{name:"查看子会话"}))
+  const chart = await screen.findByRole("img",{name:/折线图/})
+  fireEvent.click(screen.getByRole("button",{name:"文献"}))
+  expect(screen.queryByRole("img",{name:/折线图/})).toBeNull()
+  fireEvent.click(screen.getByRole("button",{name:"子任务"}))
+  expect(screen.getByRole("img",{name:/折线图/})).toBe(chart)
+})
+
+it("streams only the selected running child and detaches when the panel is hidden", async () => {
+  const running = { ...task, status: "running", messages: [{
+    id:"reply", name:"Editor", role:"assistant", content:[{type:"text", id:"b", text:"校对"}],
+  }] }
+  subagents.mockResolvedValueOnce([running]).mockResolvedValueOnce([running])
+  streamSubagent.mockClear()
+  streamSubagent.mockImplementation(async function* (_agent, _session, _child, signal: AbortSignal) {
+    yield {type:"CUSTOM", name:"subagent_snapshot", value:structuredClone(running)}
+    const event = {id:"one",type:"TEXT_BLOCK_DELTA", reply_id:"reply", block_id:"b", delta:"正文"}
+    yield event
+    yield event
+    await new Promise(resolve => signal.addEventListener("abort", resolve))
+  })
+  renderChat("/chat/agent-1/session-1")
+  fireEvent.click(await screen.findByRole("button", {name:"子任务"}))
+  fireEvent.click((await screen.findByText(task.task)).closest("button")!)
+  expect(await screen.findByText("校对正文")).toBeTruthy()
+  expect(streamSubagent).toHaveBeenCalledWith("agent-1", "session-1", "child", expect.any(AbortSignal))
+  fireEvent.click(screen.getByRole("button", {name:"文献"}))
+  expect(streamSubagent.mock.calls[0][3].aborted).toBe(true)
+  fireEvent.click(screen.getByRole("button", {name:"子任务"}))
+  await waitFor(() => expect(streamSubagent).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole("button", {name:"全部子任务"}))
+  expect(streamSubagent.mock.calls[1][3].aborted).toBe(true)
+  expect(running.messages[0].content[0].text).toBe("校对")
 })

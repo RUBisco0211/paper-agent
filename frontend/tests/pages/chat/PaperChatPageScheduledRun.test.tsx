@@ -122,3 +122,18 @@ it("schedule review resumes the same tool with the actual notification choice wh
   await userEvent.click(screen.getByRole("button", { name: "确认创建" }))
   expect(importState.confirm).toHaveBeenCalledWith(expect.objectContaining({ id: "call-task", name: "create_scheduled_task", input: JSON.stringify({ name: "初稿", prompt: "总结", time: "09:00", weekdays: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], notify_email: false }) }), true, "reply-task")
 })
+
+const children = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+vi.mock("@/lib/api/agentscope/chat", () => ({ chatApi: {subagents: children} }))
+
+it("loads the read-only task panel on demand when inspecting a scheduled reply", async () => {
+  importState.messages = []
+  const run = { id:"run-ui", agent_id:"agent-1", source_schedule_id:"task-1", config:{name:"日报"} }
+  render(<QueryClientProvider client={createQueryClient()}><MemoryRouter>
+    <PaperChatPage scheduledRun={run as SessionRecord} scheduledScope="全局" />
+  </MemoryRouter></QueryClientProvider>)
+  expect(children).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole("button", { name:"子任务" }))
+  expect(await screen.findByText("暂无子任务")).toBeTruthy()
+  expect(children).toHaveBeenCalledWith("agent-1","run-ui")
+})

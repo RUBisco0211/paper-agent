@@ -1,3 +1,5 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip"
+
 const messageDateTime = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric",
   month: "2-digit",
@@ -15,12 +17,13 @@ export function MessageTime({ timestamp, label }: {
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return null
   return (
-    <time
-      className="whitespace-nowrap tabular-nums text-muted-foreground"
-      dateTime={date.toISOString()}
-      title={`${label} ${date.toLocaleString("zh-CN")}`}
-    >
-      {messageDateTime.format(date)}
-    </time>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <time className="whitespace-nowrap tabular-nums text-muted-foreground" dateTime={date.toISOString()}>
+          {messageDateTime.format(date)}
+        </time>
+      </TooltipTrigger>
+      <TooltipContent>{label} {date.toLocaleString("zh-CN")}</TooltipContent>
+    </Tooltip>
   )
 }

@@ -1,3 +1,4 @@
+import { streamEvents } from './stream';
 import { client } from './client';
 import type { ChatRequest, ChildSession } from '@/types/agent';
 
@@ -11,6 +12,8 @@ import type { ChatRequest, ChildSession } from '@/types/agent';
 export const chatApi = {
 	subagents: (agentId: string, sessionId: string) =>
 		client.get<ChildSession[]>(`/chat/${sessionId}/subagents`, { agent_id: agentId }, { silent: true }),
+	streamSubagent: (agentId: string, sessionId: string, childId: string, signal: AbortSignal) =>
+		streamEvents(`/chat/${sessionId}/subagents/${childId}/stream`, agentId, signal),
 	triggerQuoted: (body: {
 		subagent_presets?: string[];
 		agent_id: string; session_id: string; text: string;

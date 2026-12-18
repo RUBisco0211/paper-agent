@@ -61,7 +61,10 @@ describe("@ 文献 chip", () => {
     const chip = box.querySelector(".composer-mention")
     expect(chip?.getAttribute("contenteditable")).toBe("false")
     expect(chip?.textContent).toBe("@Safe and Scalable Payloa…")
-    expect(chip?.getAttribute("title")).toBe("Safe and Scalable Payload Transport")
+    expect(chip?.hasAttribute("title")).toBe(false)
+    expect(chip?.getAttribute("aria-label")).toBe("Safe and Scalable Payload Transport")
+    await user.hover(chip!)
+    expect((await screen.findByRole("tooltip")).textContent).toBe(candidates[0].title)
   })
 
   it("deletes a chip whole on backspace without leaving the trigger behind", async () => {

@@ -54,12 +54,9 @@ export function ChatPage() {
       : initialDraftProjectId;
   const draftQuoteKey = `draft:${location.key}:${draftProjectId || "global"}`;
   const queryClient = useQueryClient();
-  const [replySession, setReplySession] = useState<string | null>(null);
   const registerReply = useCallback((agentId: string, sessionId: string) => {
-    setReplySession(sessionId);
     return () => {
-      setReplySession(null);
-      // A short delegation can start and finish between two polls.
+      // Recover any missed lifecycle notifications at the end of the turn.
       void queryClient.invalidateQueries({ queryKey: ["subagents", agentId, sessionId] });
     };
   }, [queryClient]);
@@ -73,13 +70,20 @@ export function ChatPage() {
   const mainRef = useRef<HTMLDivElement>(null);
   const previousPath = useRef<string | null>(null);
   const { open: leftOpen, toggle } = useChatSidebarVisibility();
-  const [childPanel, setChildPanel] = useState<{path: string; callId?: string; revision: number} | null>(null);
+  const [childPanel, setChildPanel] = useState<{
+    path: string;
+    visible: boolean;
+    callId?: string;
+    revision: number;
+  } | null>(null);
   const [importAction, setImportAction] = useState<{session: string; handler: ImportSelection} | null>(null);
   const registerImport = useCallback((session: string, handler: ImportSelection) => {
     setImportAction({ session, handler });
     return () => setImportAction(current => current?.handler === handler ? null : current);
   }, []);
-  const showPapers = useCallback(() => setChildPanel(null), []);
+  const showPapers = useCallback(() => {
+    setChildPanel(previous => previous?.visible ? { ...previous, visible: false } : previous);
+  }, []);
   const [readingPaper, setReadingPaper] = useState(false);
   const papersPanelRef = usePanelRef();
   const listPanelWidth = useRef<number | null>(null);
@@ -149,21 +153,25 @@ export function ChatPage() {
   const activeSession = sessions.data?.find(
     (item) => chatPath(item) === location.pathname,
   );
-  const viewingTasks = Boolean(activeSession && childPanel?.path === location.pathname);
+  const panel = activeSession && childPanel?.path === location.pathname ? childPanel : null;
+  const viewingTasks = panel?.visible ?? false;
   const openChild = useCallback((callId?: string) => {
-    setChildPanel(previous => ({
-      path: location.pathname, callId, revision: (previous?.revision ?? 0) + 1,
-    }));
+    setChildPanel(previous => {
+      // A tab switch restores the selection. An explicit jump must work
+      // even after the user returned to the list from this same call.
+      if (callId === undefined && previous?.path === location.pathname) {
+        return previous.visible ? previous : { ...previous, visible: true };
+      }
+      return {
+        path: location.pathname, visible: true, callId, revision: (previous?.revision ?? 0) + 1,
+      };
+    });
   }, [location.pathname]);
   const children = useQuery({
     queryKey: ["subagents", activeSession?.agentId, activeSession?.session.session.id],
     enabled: viewingTasks,
     queryFn: () => chatApi.subagents(activeSession!.agentId, activeSession!.session.session.id),
     staleTime: 0,
-    refetchInterval: query => viewingTasks && (
-      replySession === activeSession?.session.session.id ||
-      query.state.data?.some(child => child.status === "running")
-    ) ? 2000 : false,
     retry: false,
   });
   const isNewChat = location.pathname === "/chat/new";
@@ -207,14 +215,14 @@ export function ChatPage() {
     }
     if (previousPath.current === location.pathname) return;
     previousPath.current = location.pathname;
-    showPapers();
+    setChildPanel(null);
     const node = mainRef.current;
     if (!node) return;
     node.classList.remove("route-page-enter");
     void node.offsetWidth;
     node.classList.add("route-page-enter");
     return () => node.classList.remove("route-page-enter");
-  }, [location.pathname, showPapers]);
+  }, [location.pathname]);
 
   const main = (
     <div ref={mainRef} className="relative h-full min-w-0 overflow-hidden bg-background">
@@ -263,11 +271,12 @@ export function ChatPage() {
                         onReadingChange={setReadingPaper}
                       />
                     </div>
-                    {viewingTasks && <aside aria-label="子任务记录" className="min-h-0 flex-1 overflow-auto">
+                    {panel && <aside hidden={!viewingTasks} aria-label="子任务记录" className="min-h-0 flex-1 overflow-auto">
                       {children.isPending ? <p className="p-4 text-muted-foreground">加载中…</p> :
                         children.isError ? <Button className="m-3" variant="outline" onClick={() => void children.refetch()}>重新加载</Button> :
                         <DiscoveryImportContext.Provider value={importAction && importAction.session === activeSession?.session.session.id ? importAction.handler : null}>
-                          <SubagentPanel key={childPanel?.revision} sessions={children.data} callId={childPanel?.callId} />
+                          <SubagentPanel key={panel.revision} sessions={children.data} callId={panel.callId}
+                            live={viewingTasks && activeSession ? {agentId: activeSession.agentId, sessionId: activeSession.session.session.id} : undefined} />
                         </DiscoveryImportContext.Provider>}
                     </aside>}
                   </div>

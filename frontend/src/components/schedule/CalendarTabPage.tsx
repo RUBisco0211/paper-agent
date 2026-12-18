@@ -9,7 +9,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from '@/components/ui/DropdownMenu';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, TruncatedText } from '@/components/ui/Tooltip';
 import { useTranslation } from '@/i18n/useI18n';
 
 interface DateCellProps {
@@ -87,7 +87,6 @@ function DateCell({ day, isToday, events, onEventClick, moreText }: DateCellProp
 					<div
 						key={event.id}
 						className="flex flex-row justify-between text-xs py-0.5 px-1 text-secondary-foreground rounded-sm cursor-pointer hover:bg-primary/20"
-						title={`${event.time} - ${event.title}`}
 						onClick={(e) => {
 							e.stopPropagation();
 							onEventClick(event);
@@ -95,7 +94,7 @@ function DateCell({ day, isToday, events, onEventClick, moreText }: DateCellProp
 					>
 						<div className="flex flex-row flex-1 items-center gap-x-1 overflow-hidden">
 							<div className="w-1 min-w-1 max-w-1 bg-primary border-primary h-full rounded-md" />
-							<span className="truncate">{event.title}</span>
+							<TruncatedText className="truncate">{event.title}</TruncatedText>
 						</div>
 						<span>{event.time}</span>
 					</div>
@@ -115,7 +114,7 @@ function DateCell({ day, isToday, events, onEventClick, moreText }: DateCellProp
 									className="text-xs"
 								>
 									<span className="font-medium">{event.time}</span>
-									<span className="truncate ml-2">{event.title}</span>
+									<TruncatedText className="truncate ml-2">{event.title}</TruncatedText>
 								</DropdownMenuItem>
 							))}
 						</DropdownMenuContent>

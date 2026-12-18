@@ -209,6 +209,8 @@ export function PaperReadingPage({ paperId: suppliedPaperId, embedded = false, o
     if (!accepted) notifyError(new Error("无法加入当前对话"), "请检查会话后重试")
   }
 
+  const switchLabel = viewMode === "pdf" ? "切换到 Markdown 全文" : "切换到 PDF 原文"
+  const hasFullText = paper.data?.capabilities.has_parsed
   return <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
     <TooltipProvider>
     <header data-slot="app-toolbar" className="flex h-(--app-toolbar-height) shrink-0 items-center gap-3 border-b px-4">
@@ -219,16 +221,17 @@ export function PaperReadingPage({ paperId: suppliedPaperId, embedded = false, o
       </div>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={viewMode === "pdf" ? "切换到 Markdown 全文" : "切换到 PDF 原文"}
-            title={paper.data?.capabilities.has_parsed ? undefined : "暂无全文"}
-            disabled={!paper.data?.capabilities.has_parsed}
-            onClick={() => setViewMode(viewMode === "pdf" ? "markdown" : "pdf")}
-          >{viewMode === "pdf" ? <BookOpenText /> : <FileText />}</Button>
+          <span className="inline-flex" tabIndex={hasFullText ? undefined : 0}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={switchLabel}
+              disabled={!hasFullText}
+              onClick={() => setViewMode(viewMode === "pdf" ? "markdown" : "pdf")}
+            >{viewMode === "pdf" ? <BookOpenText /> : <FileText />}</Button>
+          </span>
         </TooltipTrigger>
-        <TooltipContent>{viewMode === "pdf" ? "切换到 Markdown 全文" : "切换到 PDF 原文"}</TooltipContent>
+        <TooltipContent>{hasFullText ? switchLabel : "暂无全文"}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>

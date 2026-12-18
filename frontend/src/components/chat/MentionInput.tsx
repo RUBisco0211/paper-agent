@@ -5,10 +5,32 @@ import Paragraph from '@tiptap/extension-paragraph';
 import Placeholder from '@tiptap/extension-placeholder';
 import Text from '@tiptap/extension-text';
 import { UndoRedo } from '@tiptap/extensions';
-import { EditorContent, useEditor, type Editor } from '@tiptap/react';
+import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type Editor, type NodeViewProps } from '@tiptap/react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import { mentionLabel, type MentionCandidate } from '@/lib/mentions';
+import { TruncatedText } from '@/components/ui/Tooltip';
+
+function MentionChip({ node }: NodeViewProps) {
+	const title = String(node.attrs.label ?? '');
+	const label = mentionLabel(title);
+	return (
+		<NodeViewWrapper as="span">
+			<TruncatedText
+				className="composer-mention"
+				data-type="mention"
+				data-id={node.attrs.id}
+				contentEditable={false}
+				aria-label={title}
+				fullText={label === title ? undefined : title}
+			>{`@${label}`}</TruncatedText>
+		</NodeViewWrapper>
+	);
+}
+
+const PaperMention = Mention.extend({
+	addNodeView: () => ReactNodeViewRenderer(MentionChip),
+});
 
 /** Chip width, gap to the caret and the room needed above it before flipping. */
 const PANEL_WIDTH = 288;
@@ -196,7 +218,7 @@ export const MentionInput = forwardRef<MentionInputRef, MentionInputProps>(
 				HardBreak,
 				UndoRedo,
 				Placeholder.configure({ placeholder }),
-				Mention.configure({
+				PaperMention.configure({
 					deleteTriggerWithBackspace: true,
 					renderHTML: ({ node }) => [
 						'span',
@@ -205,7 +227,7 @@ export const MentionInput = forwardRef<MentionInputRef, MentionInputProps>(
 							'data-type': 'mention',
 							'data-id': String(node.attrs.id ?? ''),
 							contenteditable: 'false',
-							title: String(node.attrs.label ?? ''),
+							'data-label': String(node.attrs.label ?? ''),
 						},
 						`@${mentionLabel(String(node.attrs.label ?? ''))}`,
 					],

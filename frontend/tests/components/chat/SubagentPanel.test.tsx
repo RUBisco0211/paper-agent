@@ -58,3 +58,33 @@ it("allows selection only on the reading list when a child created a list", () =
   fireEvent.click(screen.getByRole("checkbox",{name:"Graph theory"}))
   expect(screen.getByText("选择入库（1）")).toBeTruthy()
 })
+
+it("hides layout drafts and renders the final result when a designer task is opened", () => {
+  const session = structuredClone(child)
+  session.preset = "ui_designer"
+  session.task = "论文列表"
+  const data = {columns:[{key:"method",label:"方法"}], rows:[{values:{method:"Baseline"}}]}
+  const view = {root:"v",elements:{v:{type:"ComparisonTable",props:{columns:["method"]}}}}
+  session.messages[0].content = [{type:"text",text:session.task},{type:"text",text:JSON.stringify(data)}] as never
+  session.messages[1].content = [{type:"text",text:JSON.stringify(view)}] as never
+  render(<SubagentPanel sessions={[session]} callId="tool" />)
+  expect(screen.getByText("论文列表")).toBeTruthy()
+  expect(screen.getByRole("table").textContent).toContain("Baseline")
+  expect(document.body.textContent).not.toMatch(/ComparisonTable|columns|props/)
+})
+
+it("uses the same message bubbles and timestamps for a designer as for other tasks", () => {
+  const session = structuredClone(child)
+  session.preset = "ui_designer"
+  const input = {columns:[{key:"year",label:"年份"}],rows:[{values:{year:2026}}]}
+  const layout = {root:"t",elements:{t:{type:"ComparisonTable",props:{columns:["year"]}}}}
+  session.messages[0].content.push({ type:"text", text: JSON.stringify(input) } as never)
+  session.messages[1].content = [{type:"text", text:JSON.stringify(layout)}] as never
+  const { container } = render(<SubagentPanel sessions={[session]} callId="tool" />)
+  expect(screen.getByText("校对摘要").closest('[data-role="user"]')).toBeTruthy()
+  expect(screen.getByRole("table").closest('[data-role="assistant"]')).toBeTruthy()
+  expect(container.querySelectorAll("time")).toHaveLength(2)
+  expect(screen.getAllByRole("button", {name:"复制消息"})).toHaveLength(1)
+  expect(screen.queryByRole("button", {name:"查看子任务"})).toBeNull()
+  expect(document.body.textContent).not.toMatch(/ComparisonTable|columns|props/)
+})

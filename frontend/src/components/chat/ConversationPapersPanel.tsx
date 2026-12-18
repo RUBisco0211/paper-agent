@@ -3,6 +3,7 @@ import { FileText, Plus, Search } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { TruncatedText } from "@/components/ui/Tooltip";
 import { rightPanel } from "@/components/layout/rightPanelStyles";
 
 import { AddPapersDialog } from "@/components/projects/AddPapersDialog";
@@ -138,7 +139,7 @@ export function ConversationPapersPanel({
               variant="outline"
               size="icon-sm"
               aria-label="添加文献到项目"
-              title="添加文献到项目"
+              tooltip="添加文献到项目"
               onClick={() => setAdding(true)}
             >
               <Plus />
@@ -197,27 +198,18 @@ export function ConversationPapersPanel({
           >
             <FileText className={rightPanel.icon} />
             <span className={rightPanel.content}>
-              <span
-                className="line-clamp-2"
-                title={item.title || "未命名文献"}
-              >
+              <TruncatedText className="line-clamp-2">
                 {item.title || "未命名文献"}
-              </span>
+              </TruncatedText>
               {item.authors.length > 0 && (
-                <span
-                  className={`line-clamp-1 ${rightPanel.metadata}`}
-                  title={item.authors.join("、")}
-                >
+                <TruncatedText className={`line-clamp-1 ${rightPanel.metadata}`}>
                   {item.authors.join("、")}
-                </span>
+                </TruncatedText>
               )}
               {(item.venue || item.year) && (
-                <span
-                  className={`line-clamp-1 ${rightPanel.metadata}`}
-                  title={[item.venue, item.year].filter(Boolean).join(" · ")}
-                >
+                <TruncatedText className={`line-clamp-1 ${rightPanel.metadata}`}>
                   {[item.venue, item.year].filter(Boolean).join(" · ")}
-                </span>
+                </TruncatedText>
               )}
             </span>
           </button>

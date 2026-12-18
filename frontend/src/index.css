@@ -234,6 +234,24 @@ svg.lucide {
     --tab-active-border: var(--input);
 }
 
+/* Chart paint stays in CSS so existing SVGs follow theme switches. */
+.research-chart {
+    --plot-max-height: 70dvh;
+    max-height: var(--plot-max-height);
+    --plot-secondary: var(--chart-3);
+    --plot-third: var(--chart-4);
+    --plot-fourth: var(--chart-5);
+    --plot-fifth: var(--chart-2);
+}
+
+/* Solar Dusk uses the same neutral for chart-2 and chart-4 in light mode. */
+:root[data-theme="solar-dusk"] .research-chart {
+    --plot-secondary: var(--chart-2);
+    --plot-third: var(--chart-5);
+    --plot-fourth: var(--success);
+    --plot-fifth: var(--info);
+}
+
 /* 字体角色集中定义；不要在业务调用处另外指定字体或像素字号。 */
 @theme {
     /* 英文与等宽都用 Maple Mono，中文回落到系统无衬线。 */

@@ -83,11 +83,11 @@ export function ImageViewerDialog({
           <Button variant="ghost" size="icon-sm" aria-label="缩小图片" disabled={zoom <= 0.5} onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}><Minus /></Button>
           <span className="min-w-10 text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
           <Button variant="ghost" size="icon-sm" aria-label="放大图片" disabled={zoom >= 4} onClick={() => setZoom((value) => Math.min(4, value + 0.25))}><Plus /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="向左旋转" title="向左旋转 90°" onClick={() => setRotation((value) => (value + 270) % 360)}><RotateCcw /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="向右旋转" title="向右旋转 90°" onClick={() => setRotation((value) => (value + 90) % 360)}><RotateCw /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="向左旋转" tooltip="向左旋转 90°" onClick={() => setRotation((value) => (value + 270) % 360)}><RotateCcw /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="向右旋转" tooltip="向右旋转 90°" onClick={() => setRotation((value) => (value + 90) % 360)}><RotateCw /></Button>
           {target && (
-            <Button variant="ghost" size="icon-sm" asChild>
-              <a href={target.source} download={downloadName(target)} aria-label="下载图片" title="下载图片"><Download /></a>
+            <Button variant="ghost" size="icon-sm" asChild tooltip="下载图片">
+              <a href={target.source} download={downloadName(target)} aria-label="下载图片"><Download /></a>
             </Button>
           )}
         </div>

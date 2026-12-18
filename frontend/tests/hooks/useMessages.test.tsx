@@ -273,3 +273,16 @@ it.each([
     vi.useRealTimers()
   }
 })
+
+it("refreshes the child list without appending a message when a lifecycle notice arrives", async () => {
+  const onSubagentsChanged = vi.fn()
+  api.messages.mockResolvedValue({messages: [], is_running: false})
+  api.streamEvents.mockImplementation(async function* () {
+    yield {type: "CUSTOM", name: "subagents_changed", value: {}}
+    await new Promise(() => {})
+  })
+  const {result} = renderHook(() => useMessages("agent", "session", {onSubagentsChanged}))
+  await waitFor(() => expect(onSubagentsChanged).toHaveBeenCalledOnce())
+  expect(result.current.msgs).toEqual([])
+  expect(result.current.phase).toBe("idle")
+})
