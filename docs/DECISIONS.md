@@ -92,7 +92,8 @@
 | 0101 | agent, retrieval, security | 可选交叉编码器重排：RRF 后裁剪前调用 Cohere 兼容 `/rerank`，复用 embedding Key，默认关闭，失败回退融合序 | 当前 | [0101-cross-encoder-rerank.md](decisions/0101-cross-encoder-rerank.md) |
 | 0102 | agent, retrieval, frontend, security | 快速与深度文献检索分开，深度检索逐次开启，候选池与聊天卡片分离 | 部分被 0103 取代 | [0102-quick-and-deep-paper-discovery.md](decisions/0102-quick-and-deep-paper-discovery.md) |
 | 0103 | agent, retrieval, frontend, data | 持久只读子会话、主会话停止与继续、统一左栏开关 | 部分被 0104 取代 | [0103-parent-controlled-subagents.md](decisions/0103-parent-controlled-subagents.md) |
-| 0104 | agent, data, frontend, retrieval | 通用委派、原生只读子会话与独立书单工具 | 当前 | [0104-generic-subagent-sessions.md](decisions/0104-generic-subagent-sessions.md) |
+| 0104 | agent, data, frontend, retrieval | 通用委派、原生只读子会话、独立 SSE 与书单工具 | 当前 | [0104-generic-subagent-sessions.md](decisions/0104-generic-subagent-sessions.md) |
+| 0105 | agent, frontend, data, security | 研究结果生成式界面、专用展示工具与只读子会话回放 | 当前 | [0105-research-generative-ui.md](decisions/0105-research-generative-ui.md) |
 
 状态取值：`当前` / `已被 NNNN 取代` / `已废弃`；合并来源见下表，原文仍可从 Git 历史读取。
 标签：`ingest` / `agent` / `arch` / `security` / `api` / `data` / `product` / `frontend`
